@@ -73,3 +73,13 @@ Kept up to date by whoever works here, agent or person. Newest first.
 - Trap: `--proofs` skips theorems that showed nothing for every case. An empty file passes. Job two
   must require the pinned theorem name to be present.
 - Open question for Steven and Sanil: which theorem from litmas#88 is the launch problem?
+
+## 2026-12-12
+
+- `tinyhumansai/litmas` became private on 2026-12-11 (between 14:48 and 15:29 UTC). "Check answer"
+  then failed at install: a runner cannot clone a private repo, and PyPI's chemlean 0.2.0 has no `--proofs`.
+- Workaround until the litmas owner decides whether it ships as a package: the pinned commit is built
+  as a wheel in `verifier/vendor/`, and both workflows install that file. No token in the untrusted job.
+- Must undo before this repo goes public (rule in AGENTS.md "Never").
+- Ran the flow locally with the wheel: correct answer proved; weaker claim, `return True`, and an
+  answer that also edits `verifier/` all failed with the right reason.

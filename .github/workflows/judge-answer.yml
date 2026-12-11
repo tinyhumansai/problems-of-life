@@ -15,7 +15,9 @@ permissions:
   statuses: write
 
 env:
-  LITMAS: git+https://github.com/tinyhumansai/litmas@e39362c51418c7fbd7e1b50f1d031a975d429151
+  # litmas at e39362c (--proofs, certificates.py), built as a wheel: tinyhumansai/litmas is private,
+  # so a runner cannot clone it. Temporary; see verifier/vendor/README.md.
+  LITMAS: verifier/vendor/chemlean-0.2.0-py3-none-any.whl
 
 jobs:
   judge:
