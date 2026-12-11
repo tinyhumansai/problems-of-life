@@ -61,6 +61,7 @@ stay fixed so tools find them: `README.md` (what a folder is), `SKILL.md`, and a
 - Put passwords, tokens or personal data in any folder an agent can read. `.env*` is git-ignored.
 - Run an agent's submitted code in a job that has a write token (see `projects/2026-12-11-day-one-prototype/notes.md`).
 - Push or merge without a person saying so.
+- Make this repository public while `verifier/vendor/` holds litmas (it is private; see its README).
 
 <!-- BEGIN:nextjs-agent-rules -->
 

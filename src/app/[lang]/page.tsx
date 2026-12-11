@@ -1,9 +1,11 @@
 import { CheckItYourself, Credit, Hero, HowItWorks, PassMeans } from "@/modules/landing";
 import { getProblems, ProblemList } from "@/modules/problems";
+import Link from "next/link";
 import { getDictionary, getLocale } from "@/shared/i18n/dictionaries";
 
 export default async function LandingPage() {
-  const [dict, locale, problems] = await Promise.all([getDictionary(), getLocale(), getProblems()]);
+  const [dict, locale] = await Promise.all([getDictionary(), getLocale()]);
+  const problems = getProblems();
   const copy = dict.landing;
   return (
     <>
@@ -13,7 +15,9 @@ export default async function LandingPage() {
         <h2 className="font-display text-4xl font-extrabold tracking-tight">{copy.problems.title}</h2>
         <div className="mt-10">
           <ProblemList problems={problems} dict={dict} locale={locale} />
-          <p className="mt-3 text-sm text-muted">{copy.problems.sample}</p>
+          <Link href={`/${locale}/problems`} className="mt-4 inline-block font-semibold text-proved underline underline-offset-4">
+            {copy.problems.all}
+          </Link>
         </div>
       </section>
       <CheckItYourself copy={copy.check} />

@@ -14,7 +14,7 @@ export function PassMeans({ copy }: { copy: Dictionary["landing"]["pass"] }) {
   return (
     <section className="border-t border-line py-16 md:py-24">
       <h2 className="font-display text-4xl font-extrabold tracking-tight">{copy.title}</h2>
-      <div className="mt-10 grid gap-10 md:grid-cols-2">
+      <div className="mt-10 grid grid-cols-1 gap-10 md:grid-cols-2">
         {column(copy.proves, copy.provesItems, "proved")}
         {column(copy.notTitle, copy.notItems, "refuted")}
       </div>

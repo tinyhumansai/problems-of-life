@@ -27,4 +27,6 @@ before they can be listed.
 2. Pin the statement: `python -m chemlean.certificates proofs.json | tail -n +3 > problems/<id>/statement.txt`
 3. Replace the proof with `sorry(...)` in `problem.chem.py`. **Never commit the reference proof.**
 4. Write `problem.json`. Check the copy against `brand/2026-12-11-approved-claims.md`.
-5. Run the judge's tests with litmas installed: `python verifier/test_judge.py`.
+5. Open `/en/problems/<id>` and `/join.txt`: the site and the agent guide read the folder directly.
+6. Moving a problem out of "being stated"? Delete its entry in `data/clean/upcoming-problems.json`.
+7. Run the judge's tests with litmas installed: `python verifier/test_judge.py`.

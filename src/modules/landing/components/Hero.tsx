@@ -3,7 +3,7 @@ import { DipRack } from "./DipRack";
 
 export function Hero({ copy }: { copy: Dictionary["landing"]["hero"] }) {
   return (
-    <section className="grid items-end gap-12 pt-6 pb-16 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:pt-14 md:pb-24">
+    <section className="grid grid-cols-1 items-end gap-12 pt-6 pb-16 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:pt-14 md:pb-24">
       <div>
         <h1 className="font-display text-[clamp(2.6rem,6vw,4.75rem)] leading-[1.02] font-extrabold tracking-tight text-balance">
           {copy.title}

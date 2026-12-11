@@ -1,5 +1,7 @@
+import type { Metadata, ResolvingMetadata } from "next";
 import { Button, LitmusStrip, StatusBadge, type Status } from "@/shared/design-system";
-import { getDictionary } from "@/shared/i18n/dictionaries";
+import { getDictionary, getLocale } from "@/shared/i18n/dictionaries";
+import { pageMetadata } from "@/shared/site";
 
 const colours = [
   "paper", "band", "surface", "ink", "muted", "line",
@@ -15,6 +17,12 @@ const typeScale = [
 ];
 
 const statuses: Status[] = ["open", "proved", "refuted"];
+
+export async function generateMetadata(_: unknown, parent: ResolvingMetadata): Promise<Metadata> {
+  const [dict, locale] = await Promise.all([getDictionary(), getLocale()]);
+  const { title, lede: description } = dict.designSystem;
+  return pageMetadata(parent, { title, description, path: `/${locale}/design-system` });
+}
 
 export default async function DesignSystemPage() {
   const dict = await getDictionary();

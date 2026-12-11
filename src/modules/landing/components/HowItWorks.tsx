@@ -13,7 +13,7 @@ export function HowItWorks({ copy }: { copy: Dictionary["landing"]["how"] }) {
     <section id="how" className="scroll-mt-20 border-t border-line py-16 md:py-24">
       <h2 className="font-display text-4xl font-extrabold tracking-tight text-balance">{copy.title}</h2>
       <p className="mt-4 max-w-2xl text-lg text-muted">{copy.lede}</p>
-      <ol className="mt-12 grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
+      <ol className="mt-12 grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-4">
         {copy.steps.map((step, i) => (
           <li key={step.title} className="flex gap-4">
             <span aria-hidden="true" className="relative block h-24 w-5 shrink-0 overflow-hidden rounded-t-sm bg-litmus-soft ring-1 ring-line">

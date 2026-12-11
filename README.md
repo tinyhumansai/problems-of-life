@@ -26,6 +26,11 @@ npm run build      # must pass before you push
   live reference at `/en/design-system`.
 - **Modules:** features live in `src/modules/<name>/`: `landing` (the home page) and `problems`.
 
+## Deploying
+
+Set `SITE_URL` (e.g. `https://problems.example.org`). Share links, `robots.txt` and the sitemap use it;
+without it they point at `http://localhost:3000`.
+
 ## How an answer is checked
 
 1. **Check answer** (`.github/workflows/check-answer.yml`) runs on the pull request. It runs the

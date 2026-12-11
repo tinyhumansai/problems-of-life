@@ -1,0 +1,13 @@
+{
+  "note": "Problems we want to list, waiting for a statement the verifier can check. The site shows them as 'being stated', never as open. Listed problems live in problems/<id>/.",
+  "problems": [
+    {
+      "id": "three-bodies-fate",
+      "title": "Where do three bodies end up?",
+      "topic": "astronomy",
+      "summary": "Three masses pull on each other by gravity. Which starts end with one body leaving for good, and which stay together for ever? litmas#88 settles some starts; 43 of its theorems still have open steps.",
+      "waitingOn": "One open step written as a formal claim, on litmas#88 rebased onto current litmas.",
+      "link": "https://github.com/tinyhumansai/litmas/pull/88"
+    }
+  ]
+}
