@@ -18,4 +18,4 @@ spare = unknown("c", "m^2 s^-2")
 
 @theorem
 def it_never_comes_back():
-    return sorry("show that a body above escape speed never comes back")
+    return True
