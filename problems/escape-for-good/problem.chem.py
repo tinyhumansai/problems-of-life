@@ -18,4 +18,9 @@ spare = unknown("c", "m^2 s^-2")
 
 @theorem
 def it_never_comes_back():
-    return sorry("show that a body above escape speed never comes back")
+    with given(spare > slowest**2, far > 0):
+        return lasts(
+            [(far, speed), (speed, -pull / far**2)],
+            always=[speed > slowest, far > start / 2],
+            never_falls=[far >= start, speed**2 - 2 * pull / far >= spare],
+        )
