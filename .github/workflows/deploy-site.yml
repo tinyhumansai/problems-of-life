@@ -1,5 +1,5 @@
-# Deploys the website, and only the website, to the server behind problemsoflife.xyz. It builds web/dist
-# here and sends it as a tar archive over SSH. The deploy key may only run deploy/deploy-site.sh there,
+# Deploys the website, and only the website, to the server behind problemsoflife.xyz when web/ changes.
+# It builds web/dist here and sends it as a tar archive over SSH. The deploy key may only run deploy/deploy-site.sh there,
 # which unpacks it into a new release folder that nginx serves. The API (tinyhumansai/pol-golang-backend)
 # deploys on its own and is not touched. Until the three secrets below exist, the job says so and
 # succeeds without deploying. See deploy/README.md.
@@ -8,13 +8,10 @@ name: Deploy site
 on:
   push:
     branches: [main]
-    # What the build reads: the site, the problems, the clean data and the totum pin.
+    # Only a change to the site itself. A change to problems/ or data/clean/ alone does not redeploy:
+    # it goes out with the next change under web/, or run this workflow by hand.
     paths:
       - "web/**"
-      - "problems/**"
-      - "data/clean/**"
-      - "verifier/totum.txt"
-      - ".github/workflows/check-answer.yml"
       - ".github/workflows/deploy-site.yml"
   workflow_dispatch:
 

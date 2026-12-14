@@ -1,8 +1,10 @@
 # Deploying the website
 
 The website is static files: `web/dist`, built by Vite. `.github/workflows/deploy-site.yml` builds it on
-every push to main that changes what the build reads (`web/`, `problems/`, `data/clean/`, the totum pin)
-and sends it to the server over SSH. nginx serves it from `/var/www/problemsoflife.xyz/current`.
+every push to main that changes `web/` and sends it to the server over SSH. nginx serves it from
+`/var/www/problemsoflife.xyz/current`.
+The build also reads `problems/` and `data/clean/`, but a change there alone does not redeploy: it
+goes out with the next change under `web/`, or with a manual run (Actions → Deploy site → Run workflow).
 
 The API is not deployed from here. It is `tinyhumansai/pol-golang-backend`, which deploys on its own;
 nginx sends `/api/` on problemsoflife.xyz, and all of api.problemsoflife.xyz, to it.

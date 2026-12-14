@@ -100,3 +100,5 @@ Asked for on review, in this order:
   but nginx no longer sends site traffic to it.
 - One behaviour changes: an address outside every locale (`/zzz`) now answers 200 with the app's
   not-found page, where the Go server answered 404.
+- Later the same day: the deploy runs only for changes under `web/` (and the workflow itself). A change
+  to `problems/` or `data/clean/` alone waits for the next site change or a manual run.
