@@ -72,3 +72,8 @@ Asked for on review, in this order:
   `@fontsource-variable/jetbrains-mono`; `llms.txt` is written by `web/vite/site-files.ts`; the
   search index is built in the browser on first use, in its own chunk; Python is coloured in the
   browser.
+
+## 2026-12-14, after launch: dimmer colours
+
+- The side glows were too bright. Their opacity is down by about 30% in both themes (dark 0.8, 0.75,
+  0.65 to 0.55, 0.52, 0.45; light 0.55, 0.5, 0.45 to 0.4, 0.36, 0.32). Text and accents are unchanged.

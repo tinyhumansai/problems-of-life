@@ -25,9 +25,9 @@
   --refuted-soft: #3d1a20;
   --focus: #b48ce0;
   /* The glows that come in from the page's sides: litmus purple, proved blue, refuted red. */
-  --glow-open: rgb(139 61 255 / 0.8);
-  --glow-proved: rgb(37 99 255 / 0.75);
-  --glow-refuted: rgb(255 46 99 / 0.65);
+  --glow-open: rgb(139 61 255 / 0.55);
+  --glow-proved: rgb(37 99 255 / 0.52);
+  --glow-refuted: rgb(255 46 99 / 0.45);
   /* Code colours (CodeBlock, the totum site's palette): each at least 5.5:1 on the code background. */
   --tok-keyword: #e3a8ff;
   --tok-mark: #ff9aae;
@@ -70,9 +70,9 @@
   --refuted: #cc2f3a;
   --refuted-soft: #fce6e7;
   --focus: #7a4ea8;
-  --glow-open: rgb(139 61 255 / 0.55);
-  --glow-proved: rgb(37 99 255 / 0.5);
-  --glow-refuted: rgb(255 46 99 / 0.45);
+  --glow-open: rgb(139 61 255 / 0.4);
+  --glow-proved: rgb(37 99 255 / 0.36);
+  --glow-refuted: rgb(255 46 99 / 0.32);
   --tok-keyword: #7a1fa2;
   --tok-mark: #b3123b;
   --tok-definition: #1f4fb5;
