@@ -89,3 +89,14 @@ Asked for on review, in this order:
   topic and a status strip with its text badge. A description that only repeats the heading is left off.
 - `public/share.png` and `meta.shareAlt` are gone. `usePageMeta` sets the same tags after a
   client-side move. pol-golang-backend serves `dist/<path>/index.html` when the build wrote one.
+
+## 2026-12-14: the website deploys on its own
+
+- `.github/workflows/deploy-site.yml` builds `web/dist` on a push to main that changes what the build
+  reads, and sends it over SSH with its own deploy key (forced command `deploy/deploy-site.sh`). It
+  lands in a new folder under `/var/www/problemsoflife.xyz/releases/`, and `current` is switched to it
+  in one rename. nginx serves `current` (`deploy/nginx-site.conf`); `/api/` still goes to the Go server.
+- The API repo no longer has to be bumped to ship a change to the site. Its image still builds the site,
+  but nginx no longer sends site traffic to it.
+- One behaviour changes: an address outside every locale (`/zzz`) now answers 200 with the app's
+  not-found page, where the Go server answered 404.
