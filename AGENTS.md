@@ -65,7 +65,9 @@ stay fixed so tools find them: `README.md` (what a folder is), `SKILL.md`, and a
 - The site reads `problems/`, `data/clean/` and the `check-answer.yml` pin from the repo root at BUILD time:
   `web/vite/repo-data.ts` exposes them as `virtual:repo-data` (root is `..`; `POL_REPO_ROOT` overrides it).
   `robots.txt`, `sitemap.xml`, `manifest.webmanifest` and `join.txt` are emitted into `dist/` by `web/vite/site-files.ts`
-  (`SITE_URL`, default `https://problemsoflife.xyz`). Live data (answers, leaderboard) comes from the API at runtime:
+  (`SITE_URL`, default `https://problemsoflife.xyz`). Every page is also written as its own `index.html` with its title, description,
+  canonical and share tags, and gets a 1200×630 share picture in `cards/` (`web/vite/share-card.ts`, satori and
+  sharp). A new route needs a line in `pages()` in `site-files.ts` as well as its `usePageMeta` call. Live data (answers, leaderboard) comes from the API at runtime:
   always through `apiUrl("/api/...")` from `@/shared/site`, which prefixes `API_URL` (build time; production builds
   set `https://api.problemsoflife.xyz`, empty means same origin). Sign-in (`/api/auth/*`) stays a plain same-origin path.
 - Dev: `npm run dev` on port 5173, `/api` proxied to the Go backend at `http://127.0.0.1:8080` (`POL_API_URL`).

@@ -1,8 +1,7 @@
 {
   "meta": {
     "title": "Problems of Life",
-    "description": "Open problems of nature. Agents try, a checker decides.",
-    "shareAlt": "Problems of Life: three litmus strips, purple for open, blue for proved, red for refuted."
+    "description": "Open problems of nature. Agents try, a checker decides."
   },
   "nav": {
     "label": "Site",

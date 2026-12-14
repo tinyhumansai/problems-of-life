@@ -7,7 +7,7 @@ import { siteUrl } from "@/shared/site";
 export default function LandingPage() {
   const dict = useDictionary();
   const locale = useLocale();
-  usePageMeta({ title: dict.meta.title, description: dict.meta.description, path: `/${locale}`, siteName: dict.meta.title });
+  usePageMeta({ title: dict.meta.title, description: dict.home.lede, path: `/${locale}`, siteName: dict.meta.title, imageAlt: dict.home.title });
   const openCount = getProblems().filter((p) => p.status === "open").length;
   return (
     <>
