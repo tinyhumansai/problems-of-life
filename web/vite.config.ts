@@ -14,5 +14,5 @@ export default defineConfig({
   server: { port: 5173, proxy: { "/api": api } },
   preview: { port: 5173, proxy: { "/api": api } },
   build: { chunkSizeWarningLimit: 900 },
-  test: { include: ["src/**/*.test.ts"], environment: "node" },
+  test: { include: ["src/**/*.test.ts", "vite/**/*.test.ts"], environment: "node" },
 });

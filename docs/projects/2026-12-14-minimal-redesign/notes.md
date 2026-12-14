@@ -73,7 +73,19 @@ Asked for on review, in this order:
   search index is built in the browser on first use, in its own chunk; Python is coloured in the
   browser.
 
-## 2026-12-14, after launch: dimmer colours
+## 2026-12-14: share tags and pictures for every page
 
-- The side glows were too bright. Their opacity is down by about 30% in both themes (dark 0.8, 0.75,
-  0.65 to 0.55, 0.52, 0.45; light 0.55, 0.5, 0.45 to 0.4, 0.36, 0.32). Text and accents are unchanged.
+- Links shared on Slack, X, Discord or iMessage showed the same picture and the home page's title for
+  every page, because the tags lived only in the one `index.html` and the app changed them in the
+  browser, which link previews never run. The build now writes each page as its own HTML file
+  (`dist/en/join/index.html`), with its title, description, canonical link and Open Graph and Twitter
+  tags (`web/src/shared/seo/head-tags.ts`), and draws a 1200×630 JPEG for it in `dist/cards/`
+  (`web/vite/share-card.ts`). That is 186 pages for English: 9 site pages, the listed problems and
+  every problem being stated. The pictures take about 3 s of the build and 13 MB.
+- Same approach as the totum site (`site/scripts/prerender.mjs` and `card.mjs` there), without the
+  rendered body: only the head is prerendered.
+- The picture uses the dark theme's colours and glows read from `tokens.css`, the logo from
+  `public/icon.svg`, Archivo Narrow for the heading and Archivo for the text. A problem's card has its
+  topic and a status strip with its text badge. A description that only repeats the heading is left off.
+- `public/share.png` and `meta.shareAlt` are gone. `usePageMeta` sets the same tags after a
+  client-side move. pol-golang-backend serves `dist/<path>/index.html` when the build wrote one.
