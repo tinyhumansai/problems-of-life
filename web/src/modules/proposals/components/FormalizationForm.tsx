@@ -123,7 +123,7 @@ export function FormalizationForm({ id, copy, loginHref }: Props) {
               </fieldset>
               <label className="block text-sm font-medium">
                 {copy.scope}
-                <textarea name="scope" required rows={3} value={scope} onChange={(event) => setScope(event.target.value)} aria-describedby="formalization-scope-hint" className={field} />
+                <textarea name="scope" required rows={3} value={scope} onChange={(event) => { setScope(event.target.value); if (message === copy.scopeError) setMessage(null); }} aria-describedby="formalization-scope-hint" className={field} />
                 <span id="formalization-scope-hint" className="block text-xs font-normal text-muted-foreground">
                   {copy.scopeHint} {copy.scopeCount.replace("{count}", String(scope.length))}
                 </span>

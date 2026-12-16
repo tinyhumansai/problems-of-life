@@ -57,6 +57,18 @@ describe("FormalizationForm", () => {
     expect(fetch.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
   });
 
+  it("clears the scope error once the scope is edited back within the limit", async () => {
+    const fetch = fakeApi({ [`GET ${path}`]: () => json(200, { formalizations: [] }) });
+    vi.stubGlobal("fetch", fetch);
+    const { container } = await render(<FormalizationForm id="p-1" copy={copy} loginHref="/login" />);
+    await settle();
+    await openUpload(container, "x".repeat(2091));
+    expect(container.textContent).toContain(copy.scopeError);
+    await type(container.querySelector("[name=scope]"), "x".repeat(100));
+    expect(container.textContent).toContain("100 / 2,000 characters");
+    expect(container.textContent).not.toContain(copy.scopeError);
+  });
+
   it("surfaces the server's reason instead of blaming the file", async () => {
     const fetch = fakeApi({
       [`GET ${path}`]: () => json(200, { formalizations: [] }),
