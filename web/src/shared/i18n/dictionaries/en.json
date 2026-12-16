@@ -1118,6 +1118,8 @@
       "fileError": "Choose a .totum.py file up to 16 KiB.",
       "scope": "Model and scope",
       "scopeHint": "Explain the relevant Totum library, what the assumptions mean, and which part of the original claim the goal covers.",
+      "scopeCount": "{count} / 2,000 characters",
+      "scopeError": "Keep the scope between 20 and 2,000 characters.",
       "topic": "Topic",
       "topics": {
         "physics": "Physics",
@@ -1129,7 +1131,7 @@
       "sending": "Sending…",
       "received": "Draft received. Once Totum checks the goal, a reviewer can compare it with the proposed statement.",
       "signIn": "Sign in with GitHub to submit",
-      "error": "The draft could not be sent. Check the file and try again.",
+      "error": "The draft could not be sent. Try again.",
       "limited": "You’ve reached the hourly limit of 100 formalization drafts. Try again at the start of the next hour.",
       "drafts": "Your formalizations",
       "open": "Open the formal problem",

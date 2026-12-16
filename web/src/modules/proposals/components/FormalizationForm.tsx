@@ -18,7 +18,8 @@ const field = "mt-1 block w-full rounded-md border border-line bg-paper p-2 text
 
 export function FormalizationForm({ id, copy, loginHref }: Props) {
   const [drafts, reloadDrafts] = useApiData(() => fetchFormalizations(id), id);
-  const [message, setMessage] = useState<"fileError" | "received" | "error" | "limited" | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [scope, setScope] = useState("");
   const [sending, setSending] = useState(false);
   const signedOut = drafts.kind === "error" && drafts.error.kind === "unauthorized";
 
@@ -28,7 +29,14 @@ export function FormalizationForm({ id, copy, loginHref }: Props) {
     const data = new FormData(form);
     const file = data.get("program");
     if (!(file instanceof File) || !file.name.endsWith(".totum.py") || file.size === 0 || file.size > 16_384) {
-      setMessage("fileError");
+      setMessage(copy.fileError);
+      return;
+    }
+    // maxLength only truncates typed input; a value set programmatically
+    // reaches the server unchecked, so validate the length here too.
+    const scopeText = String(data.get("scope"));
+    if (scopeText.length < 20 || scopeText.length > 2000) {
+      setMessage(copy.scopeError);
       return;
     }
     setMessage(null);
@@ -37,18 +45,22 @@ export function FormalizationForm({ id, copy, loginHref }: Props) {
       const program = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
       const result = await submitFormalization(id, {
         program,
-        scope: String(data.get("scope")),
+        scope: scopeText,
         topic: data.get("topic") as FormalizationTopic,
       });
       if (result.ok) {
         form.reset();
-        setMessage("received");
+        setScope("");
+        setMessage(copy.received);
         reloadDrafts();
+      } else if (result.error.kind === "http" && result.error.status === 429) {
+        setMessage(copy.limited);
       } else {
-        setMessage(result.error.kind === "http" && result.error.status === 429 ? "limited" : "error");
+        const reason = result.error.kind === "http" ? result.error.message : "";
+        setMessage(reason ? `${copy.error} ${reason}` : copy.error);
       }
     } catch {
-      setMessage("fileError");
+      setMessage(copy.fileError);
     } finally {
       setSending(false);
     }
@@ -111,15 +123,17 @@ export function FormalizationForm({ id, copy, loginHref }: Props) {
               </fieldset>
               <label className="block text-sm font-medium">
                 {copy.scope}
-                <textarea name="scope" required minLength={20} maxLength={2000} rows={3} aria-describedby="formalization-scope-hint" className={field} />
-                <span id="formalization-scope-hint" className="block text-xs font-normal text-muted-foreground">{copy.scopeHint}</span>
+                <textarea name="scope" required rows={3} value={scope} onChange={(event) => setScope(event.target.value)} aria-describedby="formalization-scope-hint" className={field} />
+                <span id="formalization-scope-hint" className="block text-xs font-normal text-muted-foreground">
+                  {copy.scopeHint} {copy.scopeCount.replace("{count}", String(scope.length))}
+                </span>
               </label>
               <Button type="submit" disabled={sending}>{sending ? copy.sending : copy.submit}</Button>
             </form>
           )}
         </TabsContent>
       </Tabs>
-      {message && <p role="status" className="mt-3 text-sm font-medium">{copy[message]}</p>}
+      {message && <p role="status" className="mt-3 text-sm font-medium">{message}</p>}
       {drafts.kind === "ready" && drafts.data.formalizations.length > 0 && (
         <div className="mt-4 border-t border-line pt-3">
           <h3 className="text-sm font-semibold">{copy.drafts}</h3>
