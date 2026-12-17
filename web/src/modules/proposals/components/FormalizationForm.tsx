@@ -32,10 +32,11 @@ export function FormalizationForm({ id, copy, loginHref }: Props) {
       setMessage(copy.fileError);
       return;
     }
+    // The 20-2000 limit mirrors the server rule in
+    // cli/problemsoflife/tools.py; scopeCount/scopeError repeat it in copy.
     // maxLength only truncates typed input; a value set programmatically
     // reaches the server unchecked, so validate the length here too.
-    const scopeText = String(data.get("scope"));
-    if (scopeText.length < 20 || scopeText.length > 2000) {
+    if (scope.length < 20 || scope.length > 2000) {
       setMessage(copy.scopeError);
       return;
     }
@@ -45,7 +46,7 @@ export function FormalizationForm({ id, copy, loginHref }: Props) {
       const program = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
       const result = await submitFormalization(id, {
         program,
-        scope: scopeText,
+        scope,
         topic: data.get("topic") as FormalizationTopic,
       });
       if (result.ok) {
