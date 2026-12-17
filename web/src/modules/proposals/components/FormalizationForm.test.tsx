@@ -69,6 +69,35 @@ describe("FormalizationForm", () => {
     expect(container.textContent).not.toContain(copy.scopeError);
   });
 
+  it("counts Unicode code points in the trimmed scope, like the server", async () => {
+    const fetch = fakeApi({
+      [`GET ${path}`]: () => json(200, { formalizations: [] }),
+      [`POST ${path}`]: () => json(201, {}),
+    });
+    vi.stubGlobal("fetch", fetch);
+    const { container } = await render(<FormalizationForm id="p-1" copy={copy} loginHref="/login" />);
+    await settle();
+    // 1,901 code points but 2,002 UTF-16 units, padded with spaces the
+    // server strips before counting.
+    const scope = "x".repeat(1800) + "\u{1F600}".repeat(101);
+    await openUpload(container, `  ${scope}  `);
+    expect(container.textContent).not.toContain(copy.scopeError);
+    const post = fetch.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(post).toBeDefined();
+    expect(JSON.parse(String(post?.[1]?.body)).scope).toBe(scope);
+  });
+
+  it("rejects a whitespace-only scope the server would strip to nothing", async () => {
+    const fetch = fakeApi({ [`GET ${path}`]: () => json(200, { formalizations: [] }) });
+    vi.stubGlobal("fetch", fetch);
+    const { container } = await render(<FormalizationForm id="p-1" copy={copy} loginHref="/login" />);
+    await settle();
+    await openUpload(container, " ".repeat(20));
+    expect(container.textContent).toContain("0 / 2,000 characters");
+    expect(container.textContent).toContain(copy.scopeError);
+    expect(fetch.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
+  });
+
   it("surfaces the server's reason instead of blaming the file", async () => {
     const fetch = fakeApi({
       [`GET ${path}`]: () => json(200, { formalizations: [] }),

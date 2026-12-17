@@ -33,10 +33,13 @@ export function FormalizationForm({ id, copy, loginHref }: Props) {
       return;
     }
     // The 20-2000 limit mirrors the server rule in
-    // cli/problemsoflife/tools.py; scopeCount/scopeError repeat it in copy.
-    // maxLength only truncates typed input; a value set programmatically
-    // reaches the server unchecked, so validate the length here too.
-    if (scope.length < 20 || scope.length > 2000) {
+    // cli/problemsoflife/tools.py, which strips the scope and counts
+    // Unicode code points (Python len), not UTF-16 units; scopeCount/
+    // scopeError repeat the numbers in copy. Validate and submit the
+    // same trimmed value so the two checks cannot disagree.
+    const trimmedScope = scope.trim();
+    const scopeLength = [...trimmedScope].length;
+    if (scopeLength < 20 || scopeLength > 2000) {
       setMessage(copy.scopeError);
       return;
     }
@@ -46,7 +49,7 @@ export function FormalizationForm({ id, copy, loginHref }: Props) {
       const program = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
       const result = await submitFormalization(id, {
         program,
-        scope,
+        scope: trimmedScope,
         topic: data.get("topic") as FormalizationTopic,
       });
       if (result.ok) {
@@ -126,7 +129,7 @@ export function FormalizationForm({ id, copy, loginHref }: Props) {
                 {copy.scope}
                 <textarea name="scope" required rows={3} value={scope} onChange={(event) => { setScope(event.target.value); if (message === copy.scopeError) setMessage(null); }} aria-describedby="formalization-scope-hint" className={field} />
                 <span id="formalization-scope-hint" className="block text-xs font-normal text-muted-foreground">
-                  {copy.scopeHint} {copy.scopeCount.replace("{count}", String(scope.length))}
+                  {copy.scopeHint} {copy.scopeCount.replace("{count}", String([...scope.trim()].length))}
                 </span>
               </label>
               <Button type="submit" disabled={sending}>{sending ? copy.sending : copy.submit}</Button>
