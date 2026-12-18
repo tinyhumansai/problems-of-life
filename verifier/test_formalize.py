@@ -35,17 +35,18 @@ def proof_statement(program):
 
 class Formalize(unittest.TestCase):
     def test_given_example_names_a_case_the_search_misses(self):
-        # x = 7, y = 1 meets both, but a random search does not find it: totum's given takes example=
-        # for this, and so does the checker (#80).
+        # x = 7, y = 2 meets both (y^5 = 32, the one real case), but the search does not find it: totum's
+        # given takes example= for this, and so does the checker (#80). totum 0.7.0 finds x * y == 7,
+        # x - y == 6 by itself, so that pair no longer needs an example.
         head = 'from totum import *\nx = unknown("x")\ny = unknown("y")\n@theorem\ndef apart():\n'
-        without = head + "    with given(x * y == 7, x - y == 6):\n        return show(x > y)\n"
+        without = head + "    with given(x**2 * y == 98, x * y**3 == 56):\n        return show(x > y)\n"
         with self.assertRaisesRegex(Invalid, "example="):
             check(without, "physics")
-        program = head + ("    with given(x * y == 7, x - y == 6, example=[x == 7, y == 1]):\n"
+        program = head + ("    with given(x**2 * y == 98, x * y**3 == 56, example=[x == 7, y == 2]):\n"
                           "        return show(x > y)\n")
         result = check(program, "physics")
         self.assertEqual(result["statement"], proof_statement(program))
-        self.assertIn("with given(x * y == 7, x - y == 6, example=[x == 7, y == 1]):", result["starter"])
+        self.assertIn("with given(x**2 * y == 98, x * y**3 == 56, example=[x == 7, y == 2]):", result["starter"])
         self.assertNotIn("example", result["statement"])
 
     def test_example_names_numbers_with_their_units(self):
@@ -153,12 +154,12 @@ def stays():
         # The hard conditions are in throughout, not in given, as in the three-body goal of #80. totum's
         # happens and lasts take their own example= for that, and so does the checker.
         head = 'from totum import *\nx = unknown("x")\ny = unknown("y")\nz = unknown("z")\n@theorem\ndef goal():\n    return '
-        hard = "throughout=[y * z == 7, y - z == 6]"
+        hard = "throughout=[y**2 * z == 98, y * z**3 == 56]"
         arrive = f"happens(x >= 10, [(x, 1), (y, 0), (z, 0)], counts_down=10 - x, by=1, {hard}"
         with self.assertRaisesRegex(Invalid, r"happens\(\.\.\., example="):
             check(head + arrive + ")\n", "physics")
-        for goal in (arrive + ", example=[x == 0, y == 7, z == 1])",
-                     f"lasts([(x, 1), (y, 0), (z, 0)], always=[x > 0], {hard}, example=[x == 1, y == 7, z == 1])"):
+        for goal in (arrive + ", example=[x == 0, y == 7, z == 2])",
+                     f"lasts([(x, 1), (y, 0), (z, 0)], always=[x > 0], {hard}, example=[x == 1, y == 7, z == 2])"):
             with self.subTest(goal=goal[:5]):
                 program = head + goal + "\n"
                 result = check(program, "physics")

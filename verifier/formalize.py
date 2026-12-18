@@ -80,7 +80,7 @@ LIBRARY = {
     "heat_and_pressure": {"helmholtz_change"},
     "electrochemistry": {"cell_gibbs_change"},
     "solutions": {"absorbance"},
-    "barriers": {"isotope_ceiling", "kinetic_isotope_ceiling"},
+    "barriers": {"kinetic_isotope_ceiling"},
     "catalysts": {"michaelis_constant", "saturation", "top_speed"},
     "weak_attractions": {"lennard_jones_energy"},
     "molecular_spectra": {"reduced_mass"},
@@ -311,12 +311,10 @@ class Goal:
             said = {identity(c) for c in start + throughout}
             moving = [c for c in given if prover._mentions(c.of, rates) and identity(c) not in said]
             if moving:
-                # A condition on a moving quantity in given is a domain constraint: it holds at every
-                # moment. Add it to throughout automatically rather than refusing the program.
-                for c in moving:
-                    if identity(c) not in {identity(t) for t in throughout}:
-                        if isinstance(c, prover.Claim):
-                            throughout = throughout + [c]
+                raise Invalid(f"given has the condition {moving[0]}, which is about a moving quantity, and the goal "
+                              "would leave it out. A starting state goes in start of joined([], rates, start=[...], "
+                              "always=[...]), and what holds at every moment in throughout. A condition that start or "
+                              "throughout also says is kept; in lasts, always and never_falls are the start.")
         require(any(prover._mentions(c.of,rates) for c in conclusion + goal),
                 "The conclusion must constrain at least one moving quantity.")
         still = {n.number for n in prover._unknowns_in(followed + [c.of for c in assumptions]) if n.number not in rates}
