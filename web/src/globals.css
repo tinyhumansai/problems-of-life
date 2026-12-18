@@ -201,6 +201,38 @@
   left under dir="rtl"). A still block for anyone who asks for less motion. In the components layer,
   so a utility (a size, a radius) on the element still applies.
 */
+/* The live activity strip (modules/activity): a marquee that moves while it has more than fits. */
+@keyframes activity-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.activity-track {
+  animation: activity-marquee var(--activity-duration, 60s) linear infinite;
+}
+.activity-viewport:hover .activity-track,
+.activity-viewport:focus-within .activity-track,
+.activity-track[data-paused] {
+  animation-play-state: paused;
+}
+.activity-viewport {
+  mask-image: linear-gradient(to right, transparent, black 2rem, black calc(100% - 2rem), transparent);
+}
+[dir="rtl"] .activity-track {
+  animation-direction: reverse;
+}
+@keyframes activity-dot {
+  50% { opacity: 0.35; }
+}
+.activity-dot {
+  animation: activity-dot 2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-track,
+  .activity-dot {
+    animation: none;
+  }
+}
+
 @keyframes skeleton-shimmer {
   from { background-position: 150% 0; }
   to { background-position: -50% 0; }

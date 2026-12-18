@@ -5,6 +5,13 @@ import type { Operation } from "../operation";
 type Exact<T extends { [key: string]: unknown }> = { [K in keyof T]: T[K] };
 /** Internal type. DO NOT USE DIRECTLY. */
 export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' | '__typename' ? T[P] : never };
+export type ActivityQueryVariables = Exact<{
+  limit?: number | null | undefined;
+}>;
+
+
+export type ActivityQuery = { activity: { generatedAt: string, items: Array<{ id: string, kind: string, at: string, count: number, countAtLeast: boolean, firstProof: boolean, byPipeline: boolean, amountCents: number | null, actor: { handle: string, avatarUrl: string | null } | null, subject: { kind: string, id: string, title: string } }> } | null };
+
 export type ProblemAnswersQueryVariables = Exact<{
   id: string;
   limit?: number | null | undefined;
@@ -226,6 +233,7 @@ export type WalletTiersQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type WalletTiersQuery = { walletTiers: { chain: string, token: string | null, tiers: Array<{ min: number, boost: number }> | null } | null };
 
+export const ActivityDocument: Operation<ActivityQuery, ActivityQueryVariables> = { id: "f8990500bf4735d5396a644f6ef0104c8dae1534b03f982db5b4f293d670a928", name: "Activity" };
 export const ProblemAnswersDocument: Operation<ProblemAnswersQuery, ProblemAnswersQueryVariables> = { id: "ba276e70fde553fd4dd60cae0bc5c119298db362697e9ff11948d29f6902226a", name: "ProblemAnswers" };
 export const ProblemProofsDocument: Operation<ProblemProofsQuery, ProblemProofsQueryVariables> = { id: "25ddfc443ee20d5ad23cf1732f703e33afff17f276ac270e9e1df4a94c39004a", name: "ProblemProofs" };
 export const ProofFileDocument: Operation<ProofFileQuery, ProofFileQueryVariables> = { id: "23f9cf2d2663ae063103bbe8320e78a467b4d6d52b7af8199a44ae70681c2ddb", name: "ProofFile" };
