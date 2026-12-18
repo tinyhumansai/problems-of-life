@@ -1,6 +1,6 @@
 {
- "commit": "efe46996697b4c3920f467b43ff81490e7704281",
- "version": "0.6.0",
+ "commit": "cfd56d326f081c81d84fd59878f7e7d3409acb79",
+ "version": "0.7.0",
  "license": "GPL-3.0 (totum); fetched at run time, not copied",
  "docs": [
   "README.md",

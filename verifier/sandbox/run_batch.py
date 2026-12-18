@@ -50,7 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "cli"))
 from pol import ProgramRefused, review_program
 
 # python:3.14-slim, pinned to its multi-arch index digest (docker image inspect, RepoDigests), 2026-12-14.
-# totum 0.6.0 needs Python 3.14 or later: pip refuses to install it on 3.12.
+# totum 0.7.0 needs Python 3.14 or later: pip refuses to install it on 3.12.
 DEFAULT_IMAGE = "python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e"
 CACHE = Path.home() / ".cache" / "pol-runner"  # under $HOME: Colima shares only $HOME with its VM
 DOCKER = shutil.which("docker") or "docker"
