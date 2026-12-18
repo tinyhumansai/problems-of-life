@@ -92,6 +92,7 @@ sign, so prefer one where the roots allow it.
 | Eventual goal | `happens(goal, rates, counts_down=quantity, by=minimum_rate, throughout=[...])` |
 | Arrival | `reaches(rates, start=[...], goal=[...], within=search_interval)` |
 | Start and conclusion | `joined([], rates, start=[...], always=[...], throughout=[...], example=[...])` |
+| A definite integral, inside any of these | `integral(F, [(x, 1)], by=x, start=a, end=b)` |
 
 The open-goal format uses explicit `given` assumptions instead of the `above` shorthand. Totum's own
 docstring shows `unknown("m", "kg", above=0)`, but `unknown` takes its name and unit only, so a keyword
@@ -144,6 +145,36 @@ What it needs and does not do:
   proof built on `happens`, `settles` or `once` prints a goal with a moment to wait for, and never
   matches a `joined` goal. `happens` states the claim only for every start, since it speaks of every motion
   that meets its `throughout`, and it cannot name a start.
+
+### Definite integrals: `integral`
+
+A formula of a goal may hold totum's definite integral, in a named formula above the theorem or in the
+goal itself:
+
+```python
+u = unknown("u")
+b = unknown("b")
+# The area under the line u from 0 to b.
+area = integral(u**2 / 2, [(u, 1)], by=u, start=0, end=b)
+
+
+@theorem
+def area_under_a_line():
+    with given(b > 0):
+        return show(area <= b**2)
+```
+
+Its pinned statement keeps the integral, not its value: `so: -integral(u du from 0 to b) + b**2 >= 0`.
+
+- You exhibit the antiderivative `F` (here `u**2 / 2`). totum checks that it changes at the integrand and
+  gives the integral the value `F(end) - F(start)`. It does not search for one.
+- Write all three of `by`, `start` and `end` by name. The parameter changes at the rate 1.
+- `F` is a polynomial in the parameter and in names that do not change along the integral. totum also
+  takes logs, roots and division in `F`, but only made inside a second `given` that says where the
+  parameter is (totum `docs/specs/integrals.md`), and an open goal has one `given`, so those are refused
+  here. An integral of a wave (`sin`, `cos`), an integral by parts, and `exp` in a goal are not printed
+  yet either, so a goal with one is refused.
+- An integral may move with a motion, as `b` does in `lasts([(b, 1)], ..., so=[area > 0])`.
 
 A claim with several parts states them together, joined with `and`, up to 8:
 `return show(part_a) and show(part_b)`. The parts may be of different kinds (`show(...) and reaches(...)`)
