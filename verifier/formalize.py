@@ -80,7 +80,7 @@ LIBRARY = {
     "heat_and_pressure": {"helmholtz_change"},
     "electrochemistry": {"cell_gibbs_change"},
     "solutions": {"absorbance"},
-    "barriers": {"isotope_ceiling", "kinetic_isotope_ceiling"},
+    "barriers": {"kinetic_isotope_ceiling"},
     "catalysts": {"michaelis_constant", "saturation", "top_speed"},
     "weak_attractions": {"lennard_jones_energy"},
     "molecular_spectra": {"reduced_mass"},
