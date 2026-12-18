@@ -33,6 +33,11 @@
   --color-litmus-soft: var(--litmus-soft);
   --color-proved: var(--proved);
   --color-proved-soft: var(--proved-soft);
+  --color-activity-0: var(--activity-0);
+  --color-activity-1: var(--activity-1);
+  --color-activity-2: var(--activity-2);
+  --color-activity-3: var(--activity-3);
+  --color-activity-4: var(--activity-4);
   --color-refuted: var(--refuted);
   --color-refuted-soft: var(--refuted-soft);
   --color-outcome-pass: var(--outcome-pass);

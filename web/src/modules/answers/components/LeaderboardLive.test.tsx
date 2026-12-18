@@ -120,4 +120,15 @@ describe("LeaderboardLive while it loads", () => {
     expect(ana.textContent).toContain(en.leaderboard.changed);
     expect(container.querySelector('tr[data-github-id="1"]')!.classList.contains("arrived")).toBe(false);
   });
+
+  it("shows how many places a row moved today, in words for screen readers, and nothing when unknown", async () => {
+    vi.stubGlobal("fetch", fakeApi(board("points", { rows: [{ ...rows[0], rankChange: 3 }, { ...rows[1], rankChange: -1 }, { ...rows[1], githubId: 3, handle: "new", rank: 3, rankChange: null }] })));
+    const { container } = await render(<LiveBoard sort="points" />);
+    await settle();
+    const [up, down, unknown] = [...container.querySelectorAll("tbody tr")];
+    expect(cells(up)[0]).toBe("13");
+    expect(up.querySelector(".sr-only")?.textContent).toBe("Up 3 today");
+    expect(down.querySelector("[data-rank-change] .sr-only")?.textContent).toBe("Down 1 today");
+    expect(unknown.querySelector("[data-rank-change]")).toBeNull();
+  });
 });

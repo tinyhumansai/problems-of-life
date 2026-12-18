@@ -145,4 +145,6 @@ type LeaderboardRow {
   boost: Float!
   wallet: String
   tiny: Float
+  "Places moved since the first leaderboard read of today (UTC), for the same sort and window. Positive is up. Null when that read did not rank this account."
+  rankChange: Int
 }

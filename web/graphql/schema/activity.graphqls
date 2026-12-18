@@ -3,7 +3,19 @@
 "GET /api/activity: the latest public events, newest first. Bursts by one account are one item."
 type ActivityFeed {
   items: [ActivityItem!]!
+  "How many items are in flight now, as GET /api/queue counts them."
+  waiting: ActivityWaiting!
   generatedAt: String!
+}
+
+type ActivityWaiting {
+  proposals: Int!
+  formalizations: Int!
+  answers: Int!
+  "proposals + formalizations + answers."
+  total: Int!
+  "The queue read was cut short: the counts are a floor."
+  atLeast: Boolean!
 }
 
 type ActivityItem {

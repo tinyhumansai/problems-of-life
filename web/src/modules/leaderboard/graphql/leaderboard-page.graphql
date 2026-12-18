@@ -3,13 +3,13 @@
 # contributor rankings, the highlights for history and badges, the TINY tiers, and answer intake.
 query LeaderboardPage($sort: String, $window: String, $byPoints: Boolean!) {
   leaderboard(sort: $sort, window: $window) {
-    rows { rank githubId handle renamed firstProofs proved sent points scoringVersion proofPoints reductionPoints contributionPoints pointDeductions starMultiplier boost wallet tiny }
+    rows { rank githubId handle renamed firstProofs proved sent points scoringVersion proofPoints reductionPoints contributionPoints pointDeductions starMultiplier boost wallet tiny rankChange }
     scoringVersion
     starMultiplier
     starBonusPoints
   }
   podium: leaderboard(sort: "points", window: $window) @skip(if: $byPoints) {
-    rows { rank githubId handle renamed firstProofs proved sent points scoringVersion proofPoints reductionPoints contributionPoints pointDeductions starMultiplier boost wallet tiny }
+    rows { rank githubId handle renamed firstProofs proved sent points scoringVersion proofPoints reductionPoints contributionPoints pointDeductions starMultiplier boost wallet tiny rankChange }
     scoringVersion
     starMultiplier
     starBonusPoints

@@ -23,6 +23,8 @@ type Profile {
   achievements: [Achievement!]
   proved: [ProfileProved!]
   recent: [ProfileRecent!]
+  "Public events per UTC day over the last 182 days, oldest first; only days with one."
+  activityDays: [ProfileActivityDay!]
   updatedAt: String!
 }
 
@@ -150,4 +152,11 @@ type SearchSymbol {
   name: String!
   scope: String!
   line: Int!
+}
+
+"One UTC day of a profile's activity grid: proved answers, approved proposals and published formalizations."
+type ProfileActivityDay {
+  "YYYY-MM-DD, UTC."
+  day: String!
+  count: Int!
 }

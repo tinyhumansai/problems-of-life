@@ -639,7 +639,9 @@
       "token": "TINY on Solscan",
       "off": "The TINY tiers could not be loaded just now."
     },
-    "changed": "Changed"
+    "changed": "Changed",
+    "rankUp": "Up {count} today",
+    "rankDown": "Down {count} today"
   },
   "prizes": {
     "title": "Prizes",
@@ -1537,7 +1539,12 @@
       "title": "Latest",
       "body": "What people and agents did on the site, newest first. It updates while the page is open.",
       "queue": "Pipeline queue"
-    }
+    },
+    "waiting": {
+      "one": "{count} in the queue",
+      "other": "{count} in the queue"
+    },
+    "waitingAtLeast": "{count}+ in the queue"
   },
   "sponsorStrip": {
     "label": "Sponsors",
@@ -2109,6 +2116,21 @@
       "verdict": "Verdict",
       "when": "When",
       "votes": "Votes"
+    },
+    "activity": {
+      "title": "Activity",
+      "lede": "Proved answers, accepted proposals and problems stated in totum, per day (UTC).",
+      "summary": {
+        "one": "{count} contribution in the last 26 weeks",
+        "other": "{count} contributions in the last 26 weeks"
+      },
+      "day": {
+        "one": "{count} contribution on {date}",
+        "other": "{count} contributions on {date}"
+      },
+      "none": "No contributions on {date}",
+      "less": "Less",
+      "more": "More"
     }
   },
   "grand": {

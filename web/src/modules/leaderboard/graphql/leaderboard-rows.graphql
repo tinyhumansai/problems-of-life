@@ -2,7 +2,7 @@
 # own query primes the first one.
 query LeaderboardRows($sort: String, $window: String) {
   leaderboard(sort: $sort, window: $window) {
-    rows { rank githubId handle renamed firstProofs proved sent points scoringVersion proofPoints reductionPoints contributionPoints pointDeductions starMultiplier boost wallet tiny }
+    rows { rank githubId handle renamed firstProofs proved sent points scoringVersion proofPoints reductionPoints contributionPoints pointDeductions starMultiplier boost wallet tiny rankChange }
     scoringVersion
     starMultiplier
     starBonusPoints

@@ -1,12 +1,13 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { Pause, Play } from "lucide-react";
-import { Button } from "@/shared/design-system";
-import { type Locale } from "@/shared/i18n";
+import { AnimatedNumber, Button } from "@/shared/design-system";
+import { type Locale, localePath } from "@/shared/i18n";
 import { ActivityDocument, useQuery } from "@/shared/graphql";
 import { type ActivityCopy, type ActivityItemData } from "../lib/describe";
 import { useNow, useReducedMotion } from "@/shared/time";
 import { feedOptions, feedVariables } from "../lib/feed";
+import { fill } from "../lib/fill";
 import { ActivityItem } from "./ActivityItem";
 
 // The live strip under the header. Shows the newest public events and keeps them moving; new data waits for
@@ -15,6 +16,11 @@ import { ActivityItem } from "./ActivityItem";
 
 const SCROLL_PX_PER_SECOND = 40;
 const SINGLE_ITEM_MS = 6_000;
+/** The plural form for a count, with {count} left in, so the number can be its own element. */
+function pluralForm(locale: Locale, forms: Partial<Record<Intl.LDMLPluralRule, string>> & { other: string }, count: number): string {
+  return forms[new Intl.PluralRules(locale).select(count)] ?? forms.other;
+}
+
 /** These pages have no strip: sign-in and the welcome page. */
 const HIDDEN_PATHS = ["/login", "/welcome"];
 
@@ -30,6 +36,7 @@ export function ActivityTicker({ copy, locale }: ActivityTickerProps) {
   const hidden = HIDDEN_PATHS.includes(pathname);
   const { state } = useQuery(ActivityDocument, hidden ? null : feedVariables, feedOptions);
   const incoming = state.kind === "ready" ? state.data.activity?.items ?? null : null;
+  const waiting = state.kind === "ready" ? state.data.activity?.waiting ?? null : null;
 
   const now = useNow();
   const reduced = useReducedMotion();
@@ -142,6 +149,15 @@ export function ActivityTicker({ copy, locale }: ActivityTickerProps) {
           <span aria-hidden className="activity-dot size-1.5 rounded-full bg-proved" />
           {copy.live}
         </span>
+        {waiting && (
+          // How many items are in the pipelines now, from the queue's own count. Hidden on phones so the
+          // strip stays one line; the number moves only when it changes.
+          <Link to={localePath(locale, "/queue")} className="hidden shrink-0 text-xs text-muted-foreground tabular-nums hover:text-ink hover:underline sm:inline" data-waiting>
+            {fill(waiting.atLeast ? copy.waitingAtLeast : pluralForm(locale, copy.waiting, waiting.total), {
+              count: <AnimatedNumber value={waiting.total} format={(n) => new Intl.NumberFormat(locale).format(n)} />,
+            })}
+          </Link>
+        )}
         <div ref={viewport} className="activity-viewport min-w-0 flex-1 overflow-hidden">{body}</div>
         {canPause ? (
           <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-pressed={paused}

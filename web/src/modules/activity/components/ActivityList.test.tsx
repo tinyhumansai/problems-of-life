@@ -28,7 +28,7 @@ const item = (n: number) => ({
   actor: { handle: `solver${n}`, avatarUrl: null }, subject: { kind: "problem", id: `p${n}`, title: `Problem ${n}` },
   count: 1, countAtLeast: false, firstProof: false, byPipeline: false, amountCents: null,
 });
-const answer = (items: ReturnType<typeof item>[]): ActivityQuery => ({ activity: { generatedAt: new Date().toISOString(), items } });
+const answer = (items: ReturnType<typeof item>[]): ActivityQuery => ({ activity: { generatedAt: new Date().toISOString(), waiting: { proposals: 0, formalizations: 0, answers: 0, total: 0, atLeast: false }, items } });
 const rows = (container: Element) => [...container.querySelectorAll("li[data-activity]")];
 function stubReducedMotion(reduce: boolean) {
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: reduce && q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {} }));

@@ -80,5 +80,7 @@ export interface Profile {
     votes: number;
     topic?: string | null;
   }[];
+  /** Public events per UTC day over the last 182 days, oldest first; only days with one. */
+  activityDays: { day: string; count: number }[];
   updatedAt: string;
 }
