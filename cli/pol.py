@@ -194,16 +194,27 @@ def canonical_goal(certificates, name, raw):
                    or len(name) > 40 for name in names)):
         return None
 
+    def terms_key(poly):
+        return tuple(sorted((tuple(sorted((key(n), p) for n, p in term)), value) for term, value in poly.items()))
+
+    def ends_key(ends):
+        return tuple(sorted((key(n), terms_key(poly)) for n, poly in ends.items()))
+
     @lru_cache(maxsize=None)
     def key(index):
         atom = atoms[index]
         if atom.kind in ("unknown", "pi"):
             return (atom.kind, atom.name)
-        if atom.kind not in ("root", "inverse"):
-            raise ValueError("unsupported goal atom")
-        terms = tuple(sorted((tuple(sorted((key(n), p) for n, p in term)), value)
-                             for term, value in atom.of.items()))
-        return (atom.kind, terms)
+        if atom.kind in ("root", "inverse"):
+            return (atom.kind, terms_key(atom.of))
+        # A definite integral by the fundamental theorem (totum's integral): F(end) - F(start) of an exhibited F.
+        # Integrals by parts, windows and the size of a wave print or behave otherwise, and stay refused.
+        if (atom.kind == "integral" and atom.by is not None and atom.against is None and not atom.wave
+                and not atom.opaque):
+            return (atom.kind, key(atom.by), terms_key(atom.of), terms_key(atom.value),
+                    terms_key(atom.antiderivative), ends_key(atom.rates), ends_key(atom.at_from),
+                    ends_key(atom.at_to), atom.between)
+        raise ValueError("unsupported goal atom")
 
     try:
         order = sorted(range(len(atoms)), key=key)
@@ -217,8 +228,18 @@ def canonical_goal(certificates, name, raw):
     def claims(values):
         return [(op, formula(poly)) for op, poly in values]
 
+    def ends(found):
+        return {by[n]: formula(poly) for n, poly in found.items()}
+
+    def renumbered(atom):
+        if atom.kind != "integral":
+            return replace(atom, of=formula(atom.of))
+        return replace(atom, of=formula(atom.of), value=formula(atom.value), by=by[atom.by],
+                       antiderivative=formula(atom.antiderivative), rates=ends(atom.rates),
+                       at_from=ends(atom.at_from), at_to=ends(atom.at_to))
+
     stable = replace(statement,
-                     atoms=[replace(atoms[n], of=formula(atoms[n].of)) for n in order],
+                     atoms=[renumbered(atoms[n]) for n in order],
                      given=claims(statement.given), always=claims(statement.always),
                      start=claims(statement.start), throughout=claims(statement.throughout),
                      goal=claims(statement.goal), rates={by[n]: formula(v) for n, v in statement.rates.items()},
