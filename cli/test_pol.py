@@ -1541,6 +1541,55 @@ def goal():
                 self.assertIsNone(self.render(self.prove(program)))
 
 
+class CanonicalIntegralTest(unittest.TestCase):
+    """canonical_goal prints a definite integral by the fundamental theorem, and refuses the other kinds."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.totum = totum_python()
+
+    setUp = CanonicalJoinedTest.setUp
+    prove = CanonicalJoinedTest.prove
+    render = CanonicalJoinedTest.render
+
+    PLAIN = """from totum import *
+b = unknown("b")
+u = unknown("u")
+@theorem
+def goal():
+    with given(b > 0):
+        return show(integral(u**2 / 2, [(u, 1)], by=u, start=0, end=b) <= b**2)
+"""
+
+    def test_an_integral_is_printed(self) -> None:
+        self.assertEqual(self.render(self.prove(self.PLAIN)),
+                         "goal\n  given: b > 0\n  so: -integral(u du from 0 to b) + b**2 >= 0\n  # Totum open goal v1")
+
+    def test_an_integral_of_a_constant_is_printed(self) -> None:
+        # The integrand 2 names no unknown: u and b are only in the integral's by, ends and antiderivative.
+        constant = """from totum import *
+b = unknown("b")
+u = unknown("u")
+@theorem
+def goal():
+    with given(b > 0):
+        return show(integral(2 * u, [(u, 1)], by=u, start=0, end=b) > 0)
+"""
+        self.assertEqual(self.render(self.prove(constant)),
+                         "goal\n  given: b > 0\n  so: integral(2 du from 0 to b) > 0\n  # Totum open goal v1")
+
+    def test_an_integral_of_a_wave_is_not_printed(self) -> None:
+        wave = """from totum import *
+t = unknown("t")
+a = unknown("a")
+@theorem
+def goal():
+    with given(a > 0):
+        return show(integral(a * sin(t), [(t, 1)], by=t, start=0, end=whole_turn(1)) == 0)
+"""
+        self.assertIsNone(self.render(self.prove(wave)))
+
+
 class NoOldRoutesTest(unittest.TestCase):
     """The API dropped /api/community/* (pol 2.0.0, problemsoflife 0.4.0): nothing in cli/ may call it."""
 
