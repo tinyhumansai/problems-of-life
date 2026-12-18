@@ -3,10 +3,21 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { graphql, HomeStatsDocument } from "@/shared/graphql";
 import en from "@/shared/i18n/dictionaries/en.json";
-import { fakeApi, gql, render, settle } from "@/shared/testing/render";
+import { fakeApi, gql, render as mount, settle } from "@/shared/testing/render";
 import { HomeNumbers } from "./HomeLive";
 
+// Each render is unmounted after its test: a mounted AnimatedNumber's flash timer (1 s) or the poll would
+// otherwise fire after the file ends, when jsdom is gone ("window is not defined", seen once in CI).
+const mounted: (() => void)[] = [];
+const render: typeof mount = async (...args) => {
+  const r = await mount(...args);
+  mounted.push(r.unmount);
+  return r;
+};
+
 afterEach(() => {
+  for (const unmount of mounted.splice(0)) unmount();
+  graphql.reset();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
