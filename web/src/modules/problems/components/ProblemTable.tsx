@@ -11,6 +11,10 @@ import type { Locale } from "@/shared/i18n";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import type { CatalogRow, RowStatus } from "../lib/catalog";
 import { localePath } from "@/shared/i18n";
+import { useNow } from "@/shared/time";
+
+/** A problem listed within this many days gets "New this week". */
+const NEW_DAYS = 7;
 
 export type CatalogCopy = Dictionary["problems"]["catalog"];
 
@@ -43,6 +47,8 @@ export const problemHref = (locale: Locale, row: Pick<CatalogRow, "id" | "source
 
 export function ProblemTable({ rows, copy, topics, locale, titleOf, live, pending = {}, compact = false, vote }: ProblemTableProps) {
   const number = new Intl.NumberFormat(locale);
+  const now = useNow(60_000);
+  const isNew = (row: CatalogRow) => !!row.createdAt && now - Date.parse(row.createdAt) < NEW_DAYS * 86_400_000;
   const count = (n: number) => (pending.numbers ? <Skeleton inline className="h-4 w-6" /> : live ? number.format(n) : "—");
   const voteCount = (n: number) => (pending.votes ? <Skeleton inline className="h-4 w-6" /> : live ? number.format(n) : "—");
   const money = (cents: number) =>
@@ -131,6 +137,7 @@ export function ProblemTable({ rows, copy, topics, locale, titleOf, live, pendin
                       {row.reach && <Chip>{copy.reachBadge.replace("{range}", copy.reaches[row.reach])}</Chip>}
                       {row.test && <Chip>{copy.test}</Chip>}
                       {row.source === "proposed" && <Chip>{copy.proposed}</Chip>}
+                      {isNew(row) && <Chip>{copy.newThisWeek}</Chip>}
                       {row.parent && <span className="ms-1">{copy.pieceOf.replace("{title}", titleOf(row.parent))}</span>}
                       {row.pieces.total > 0 && (
                         <span className="ms-1 font-semibold text-litmus">

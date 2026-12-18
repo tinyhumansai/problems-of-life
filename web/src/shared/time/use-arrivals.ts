@@ -8,21 +8,28 @@ interface Batch {
 /**
  * Ids that were not in the first list this component saw. Each stays "new" for `ms`, then drops out.
  * The first non-null list is the baseline, so opening a page marks nothing. An id that leaves and comes
- * back counts as new again.
+ * back counts as new again. A change of `scope` (a filter, say) starts over: its first list is a new baseline.
  */
-export function useArrivals(ids: readonly string[] | null, ms = 3_000): ReadonlySet<string> {
+export function useArrivals(ids: readonly string[] | null, ms = 3_000, scope = ""): ReadonlySet<string> {
   // State changes during render only when the list itself changes (React's "adjust state while rendering"),
   // so there is no effect that sets state from props.
   // Compared by content, not identity: callers usually pass a fresh array (`rows.map(r => r.id)`) each render.
-  const key = ids ? ids.join("\u0000") : null;
+  const key = ids ? `${scope}\u0001${ids.join("\u0000")}` : null;
+  const [seenScope, setSeenScope] = useState(scope);
   const [list, setList] = useState<string | null>(null);
   const [known, setKnown] = useState<ReadonlySet<string> | null>(null);
   const [batches, setBatches] = useState<readonly Batch[]>([]);
   const [next, setNext] = useState(1);
+  const rescoped = scope !== seenScope;
+  if (rescoped) {
+    setSeenScope(scope);
+    setKnown(null);
+    setBatches([]);
+  }
   if (ids && key !== list) {
     setList(key);
     setKnown(new Set(ids));
-    const added = known ? ids.filter((id) => !known.has(id)) : [];
+    const added = known && !rescoped ? ids.filter((id) => !known.has(id)) : [];
     if (added.length) {
       setBatches([...batches, { key: next, ids: added }]);
       setNext(next + 1);

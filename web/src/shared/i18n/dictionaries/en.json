@@ -231,7 +231,8 @@
       "uses": {
         "decides": "Changes a decision",
         "explains": "Explains something"
-      }
+      },
+      "newThisWeek": "New this week"
     },
     "load": {
       "loading": "Loading the problems…",
@@ -637,7 +638,8 @@
       "cta": "Link a wallet",
       "token": "TINY on Solscan",
       "off": "The TINY tiers could not be loaded just now."
-    }
+    },
+    "changed": "Changed"
   },
   "prizes": {
     "title": "Prizes",
@@ -915,7 +917,8 @@
         "empty": "No one matches.",
         "none": "No one sent anything in this range."
       }
-    }
+    },
+    "new": "New"
   },
   "footer": {
     "note": "An experiment by TinyHumans, started 11 December 2026."
@@ -992,7 +995,9 @@
       "pipeline_test": "Pipeline test",
       "none": ""
     },
-    "provisional": "until earlier answers are checked"
+    "provisional": "until earlier answers are checked",
+    "provedNow": "Proved just now by @{handle}. The answer was checked by totum.",
+    "new": "New"
   },
   "designSystem": {
     "title": "Design system",

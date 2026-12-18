@@ -2,7 +2,8 @@ import { Wallet } from "lucide-react";
 import { shortAddress } from "@/modules/wallet";
 import { useMemo } from "react";
 import { Link } from "react-router";
-import { Badge, Skeleton, TableBody, TableCell, TableRow } from "@/shared/design-system";
+import { AnimatedNumber, Badge, Skeleton, TableBody, TableCell, TableRow } from "@/shared/design-system";
+import { useArrivals, useReducedMotion } from "@/shared/time";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { LeaderboardRowsDocument, useQuery, type LeaderboardRowsQuery } from "@/shared/graphql";
 import type { LeaderboardResponse, LeaderboardWindow } from "../types";
@@ -16,10 +17,12 @@ import { localePath } from "@/shared/i18n";
 export type LeaderboardSort = "firstProofs" | "points";
 
 interface LeaderboardLiveProps {
-  copy: Pick<Dictionary["leaderboard"], "empty" | "unavailable" | "loading" | "formerName" | "boost" | "tiny" | "wallet" | "starMultiplier" | "pointsBreakdown">;
+  copy: Pick<Dictionary["leaderboard"], "empty" | "unavailable" | "loading" | "formerName" | "boost" | "tiny" | "wallet" | "starMultiplier" | "pointsBreakdown" | "changed">;
   columns: number;
   state: State;
   locale: string;
+  /** The order and window shown: changing them starts the "changed" marks over. */
+  scope?: string;
 }
 
 /** The leaderboard as LeaderboardLive and the podium show it: loading, unavailable, or the rows. */
@@ -39,12 +42,15 @@ export function leaderboardFromGraph(board: GraphBoard): LeaderboardResponse {
   };
 }
 
+/** How often the leaderboard is asked again while the tab is in view. */
+export const leaderboardPollMs = 60_000;
+
 /**
- * One order and window of the leaderboard. With `wait`, it asks nothing yet and stays loading: the
- * leaderboard page waits for its own query, which primes this one.
+ * One order and window of the leaderboard, asked again every minute. With `wait`, it asks nothing yet and
+ * stays loading: the leaderboard page waits for its own query, which primes this one.
  */
 export function useLeaderboard(sort: LeaderboardSort, window: LeaderboardWindow = "24h", wait = false): State {
-  const { state } = useQuery(LeaderboardRowsDocument, wait ? null : { sort, window });
+  const { state } = useQuery(LeaderboardRowsDocument, wait ? null : { sort, window }, { poll: leaderboardPollMs });
   return useMemo((): State => {
     if (state.kind === "loading") return state;
     if (state.kind === "ready" && state.data.leaderboard) return { kind: "ready", data: leaderboardFromGraph(state.data.leaderboard) };
@@ -52,7 +58,12 @@ export function useLeaderboard(sort: LeaderboardSort, window: LeaderboardWindow 
   }, [state]);
 }
 
-export function LeaderboardLive({ copy, columns, state, locale }: LeaderboardLiveProps) {
+export function LeaderboardLive({ copy, columns, state, locale, scope = "" }: LeaderboardLiveProps) {
+  // A row whose points changed since the last answer is marked for a moment (the key carries the points).
+  // Rows move to their new place at once; there is no animated reorder.
+  const keyOf = (row: LeaderboardResponse["rows"][number]) => `${row.githubId}:${row.points ?? ""}`;
+  const arrived = useArrivals(state.kind === "ready" ? state.data.rows.map(keyOf) : null, undefined, scope);
+  const reduced = useReducedMotion();
   const message = (text: string) => (
     <TableRow className="hover:bg-transparent">
       <TableCell colSpan={columns} className="py-10 ps-0 whitespace-normal text-muted-foreground">{text}</TableCell>
@@ -73,7 +84,7 @@ export function LeaderboardLive({ copy, columns, state, locale }: LeaderboardLiv
   return (
     <TableBody className={body}>
       {state.data.rows.map((row) => (
-        <TableRow key={row.githubId} className="hover:bg-transparent">
+        <TableRow key={row.githubId} data-github-id={row.githubId} className={`hover:bg-transparent ${arrived.has(keyOf(row)) ? "arrived" : ""}`}>
           <TableCell className="py-3 ps-0 pe-4 font-mono">{row.rank}</TableCell>
           <TableCell className="py-3 pe-4 font-mono">
             <Link to={localePath(locale, `/u/${encodeURIComponent(row.handle)}`)} className="underline-offset-4 hover:underline">{row.handle}</Link>
@@ -94,7 +105,8 @@ export function LeaderboardLive({ copy, columns, state, locale }: LeaderboardLiv
             </span>
           </TableCell>
           <TableCell className="py-3 pe-4 text-end font-semibold tabular-nums">
-            {row.points != null ? number.format(row.points) : "—"}
+            {row.points != null ? <AnimatedNumber value={row.points} format={(n) => number.format(n)} /> : "—"}
+            {reduced && arrived.has(keyOf(row)) && <Badge variant="outline" className="ms-2 rounded-sm font-normal">{copy.changed}</Badge>}
             {row.scoringVersion ? <p className="text-xs font-normal text-muted-foreground">{breakdown(row)}</p> : null}
           </TableCell>
           <TableCell className="py-3 pe-4 text-end">{row.proved}</TableCell>

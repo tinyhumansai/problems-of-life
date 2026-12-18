@@ -90,3 +90,23 @@ it("says so when nothing waits", async () => {
   expect(container.textContent).toContain(en.queue.empty);
   unmount();
 });
+
+it("marks an item that arrives or moves stage between refreshes, and nothing on first load", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
+  let round = 0;
+  const later = [item({ stage: "awaiting_review" }), both[1]!, item({ kind: "answer", id: "s2", title: "Another", stage: "awaiting_check", link: "/problems/other" })];
+  vi.stubGlobal("fetch", fakeApi({ "GET /api/queue?limit=200": () => json(200, page(round++ === 0 ? both : later)) }));
+  const { container, unmount } = await render(view());
+  await settle();
+  expect(container.querySelector(".arrived")).toBeNull();
+  await act(async () => {
+    vi.advanceTimersByTime(refreshMs);
+  });
+  await settle();
+  const marked = (id: string) => container.querySelector(`[data-item='${id}']`)!.classList.contains("arrived");
+  expect(marked("s2")).toBe(true); // new
+  expect(marked("c-aaaaaaaaaaaa")).toBe(true); // moved from screening to review
+  expect(marked("s1")).toBe(false); // unchanged
+  unmount();
+});

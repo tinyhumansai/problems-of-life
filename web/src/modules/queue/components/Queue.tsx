@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router";
 import { useApiData } from "@/shared/api";
-import { useNow } from "@/shared/time";
+import { useArrivals, useNow, useReducedMotion } from "@/shared/time";
 import { Badge, Button } from "@/shared/design-system";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { localePath } from "@/shared/i18n";
@@ -93,6 +93,11 @@ function QueueBody({ copy, locale, page, overview, kind, onKind, onMore }: BodyP
   const now = useNow();
   const clock = new Date(Math.max(now, Date.parse(overview.generatedAt))).toISOString();
   const age = (since: string) => waited(since, clock, locale);
+  // An item is marked for a moment when it arrives or moves to another stage between refreshes: the key
+  // carries the stage, so a move is a new key. Changing the filter changes the list, so it starts over.
+  const keyOf = (item: QueueItem) => `${item.kind}:${item.id}:${item.stage}`;
+  const arrived = useArrivals(page.items.map(keyOf), undefined, kind);
+  const reduced = useReducedMotion();
   return (
     <div className="mt-4">
       <p className="text-sm text-muted-foreground">
@@ -129,9 +134,10 @@ function QueueBody({ copy, locale, page, overview, kind, onKind, onMore }: BodyP
               </h3>
               <ul className="mt-3 divide-y divide-line border-y border-line">
                 {items.map((item) => (
-                  <li key={`${item.kind}:${item.id}`} data-item={item.id} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-3 text-sm">
+                  <li key={`${item.kind}:${item.id}`} data-item={item.id} className={`flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-3 text-sm ${arrived.has(keyOf(item)) ? "arrived" : ""}`}>
                     <span className="min-w-0 max-w-full break-words font-semibold">
                       {item.link ? <Link to={localePath(locale, item.link)} className="hover:underline">{item.title}</Link> : item.title}
+                      {reduced && arrived.has(keyOf(item)) && <> <Badge variant="outline" className="rounded-sm font-normal">{copy.new}</Badge></>}
                     </span>
                     <span className="text-muted-foreground">
                       {item.author && <>{copy.by.replace("{handle}", item.author)} · </>}
