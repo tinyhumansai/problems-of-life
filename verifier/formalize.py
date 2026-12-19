@@ -352,7 +352,7 @@ class Goal:
 
         assumptions = [c for c in given if not prover._mentions(c.of, rates)]
         throughout = claims("throughout")
-        start, conclusion, goal = [], [], []
+        start, conclusion, goal, counted = [], [], [], []
         if kind == "lasts":
             # totum's lasts takes always with no default, so a goal without it cannot run (#80).
             require("always" in args, "Give always in lasts, as always=[] when every condition is in never_falls.")
@@ -373,6 +373,13 @@ class Goal:
             followed = [prover._formula(self.read(args[key])) for key in ("counts_down","by")]
             require(all(value is not None for value in followed), "Give formulas for counts_down and by.")
             goal = self.claims(call.args[:1])
+            # What totum's happens shows for every state where the goal is not met: counts_down is at least
+            # zero, and falls at a rate of at least by. The example is such a state, so both must hold there (#97).
+            counting, rate = followed
+            try:
+                counted = [counting >= 0, -counting.change(rates) - rate >= 0]
+            except ChemError:
+                counted = []  # totum says why when it runs the goal; this check only adds a refusal it can be sure of
         else:
             start, goal = claims("start"), claims("goal")
             require(start and goal and "within" in args, "Give the starting box, arrival goal and search interval.")
@@ -404,7 +411,8 @@ class Goal:
         _, data = witness._motion(table,shown)
         # Only joined says "at that moment too" or "from that moment on": with no goal there is nothing to wait for.
         return table, {**data,"rule":kind,"given":assumptions,"start":start,"always":conclusion,
-                       "throughout":throughout,"goal":goal,**({"at_once":True} if kind == "joined" else {})}
+                       "throughout":throughout,"goal":goal,**({"at_once":True} if kind == "joined" else {}),
+                       **({"counted":counted} if counted else {})}
 
 
 def identity(claim):
@@ -804,6 +812,7 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
                 state = read_example(model, own.elts)
         finally:
             del prover._now.given[before:]
+        counted = data.pop("counted", [])
         start, throughout = list(data.get("start", ())), list(data.get("throughout", ()))
         # The search for a case depends on the order of its claims, so search them in totum's order:
         # lasts asks for throughout, then always and never_falls; joined asks for start, then throughout (#86).
@@ -817,6 +826,19 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
             require(not check_example or meets(state, [*given, *starting, *before_goal]),
                     f"The example of {kind} does not meet the assumptions, start and throughout"
                     + (", or the goal is already met there." if before_goal else "."))
+            # A state where the goal is not met, and counts_down is below zero or falls slower than by, is one
+            # that no proof of happens can get past: the goal is false as stated (#97).
+            # The example need not give a number for what only counts_down and by mention: then it doesn't say.
+            # Each is asked alone, so a number that one of them lacks doesn't hide that the other fails.
+            def holds(claim):
+                try:
+                    return meets(state, [*given, *starting, *before_goal, claim])
+                except Invalid:
+                    return True
+            require(not check_example or all(holds(claim) for claim in counted),
+                    "At the example of happens, where the goal is not met, counts_down has to be at least zero and "
+                    "fall at a rate of at least by. It does not, so no proof can show this goal. Choose another "
+                    "counts_down and by, or check the example.")
             premises = []
         # The example already met the assumptions. What a motion adds at its start is searched for, with
         # the 5000 tries totum gives it, so a goal is not refused here for luck that totum would have.
