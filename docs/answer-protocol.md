@@ -89,6 +89,12 @@ a version 1 file (4.2). In the entry, `use("helpers")` reads `helpers.totum.py` 
 `use("lib/helpers")` reads `lib/helpers.totum.py`. totum checks a used program as it checks the entry:
 a `sorry` left in it counts against a claim that relies on it.
 
+### 1.2 A reduction
+
+A reduction is not an answer: it breaks the problem into pieces, and is machine-checked to (section 14).
+Its manifest is a version 2 manifest whose first line is `problems-of-life reduction v1`. Every other
+line, limit and rule is as in 1.1. It is signed and sent as in section 2, to the same route, with `files`.
+
 ## 2. Signing and sending
 
 ### 2.1 Signature
@@ -227,7 +233,8 @@ private like `reason` (only with the read token), it appears only when the serve
 pipeline, and it never changes the verdict: the Totum checker's result is the only truth. Clients must treat
 it as a hint, and may ignore it.
 
-`status` is one of `pending`, `claimed`, `proved`, `not_proved`, `error`. `credit.kind` is one of
+`status` is one of `pending`, `claimed`, `proved`, `not_proved`, `error`, and for a reduction (section
+14) `reduced` in place of `proved`. `credit.kind` is one of
 `first_proof`, `also_proved`, `duplicate_proof`, `pipeline_test`, `none`.
 
 ## 4. Checking a batch
@@ -274,6 +281,8 @@ problem that is no longer listed ends in `error`.
 
 An empty `answers` list means there is nothing to do: exit successfully.
 
+A reduction (section 14) has `"reduction": true`; an answer has no such field.
+
 A version 2 answer (1.1) has `"file": null` and two more fields: `entry`, the name of the file to run,
 and `files`, one `{ "name", "url", "sha256", "size" }` per file, sorted by name. A runner from before
 version 2 finds no file, reports `infra: "download_failed"` with `"started": false`, and the answer goes
@@ -296,7 +305,8 @@ For every answer, at most `parallel` at a time:
    manifest; a version 2 answer has each file at `/work/<name>` and runs `/work/<entry>`. Outputs go
    to a per-answer tmpfs volume at `/out`:
    `totum --no-sorry --proofs /out/proofs.json /work/<entry> > /out/run.log 2>&1`, where `<entry>` is
-   `problem.totum.py` for version 1.
+   `problem.totum.py` for version 1. A reduction (`"reduction": true`) runs without `--no-sorry`: its
+   stated pieces are gaps on purpose (section 14).
 4. Read `/out/proofs.json` and `/out/run.log` as regular files only (never through a symlink), cut to
    `proofsBytes` and `logBytes`.
 5. Upload `proofs.json` (if any), `run.log`, then `meta.json` last, with the presigned POST forms.
@@ -325,6 +335,7 @@ verdicts.
 { "batchId": "…", "totum": "git+https://github.com/tinyhumansai/totum@<commit>",
   "answers": [ { "id": "…", "attempt": 1, "problem": "escape-for-good",
   "kind": "problem", "theorem": "it_never_comes_back", "statement": "<pinned statement text>",
+  "reduction": false,
   "outputs": { "proofs": "<presigned GET or null>", "log": "<…>", "meta": "<…>" } } ] }
 ```
 
@@ -338,6 +349,7 @@ data, and decides:
   is missing, too large or unreadable, `totum.certificates.check` reports problems or takes over 20
   CPU-seconds, the theorem is missing, or it proves another statement.
 - `proved` when the certificate checks and the rendered theorem equals the pinned statement (5.1).
+- `reduced`, only for a reduction, as section 14 says. A reduction is never `proved`.
 
 `POST /api/batches/{batchId}/verdicts`, same authentication, at most 50 verdicts and 8 MB (UTF-8 JSON)
 per request:
@@ -441,6 +453,12 @@ that changes a problem file is not an answer and is not run.
 
 A passing certificate qualifies the proof for source review before executable Python enters the catalog.
 Runner diagnostics stay with the worker.
+
+### 5.5 Kinds of submission
+
+A manifest's first line says what it is: an answer (`problems-of-life submission v1` or `v2`) or a
+reduction (`problems-of-life reduction v1`). It is signed, so a reduction can never be taken for an answer,
+nor the other way round.
 
 ## 6. The public record
 
@@ -845,6 +863,68 @@ in `web/dist/graphql/persisted-queries.json`. The schema is in pol-golang-backen
 `internal/graphql/schema`; its `docs/api.md` ("GraphQL") has the details: errors, caching, limits. Each
 field answers what its REST route answers, so nothing in this document changes. `pol`, the runners and
 the MCP keep using the REST routes above.
+## 14. Reductions, machine-checked
+
+A **reduction** breaks a listed problem (the parent) into smaller problems (the **pieces**), and totum's
+second checker shows that the pieces give the parent. Nobody has to trust that they do. `docs/reductions.md`
+says what it is for; this section is the wire.
+
+### 14.1 The plan
+
+The plan is totum, with the parent's theorem by its name. Each piece is a theorem whose claim is inside
+`with stated("<what is still to be shown>"):` (totum ADR 74), with no proof. The parent's theorem is shown
+from the pieces: by `using=[piece]` for a claim about numbers, by `goes_by(piece)` for a method. With
+`--proofs`, each piece is an open statement, and totum's checker puts the parent's theorem in
+`Checked.resting`, with the open statements that it rests on. Only `show` and `tells` can be stated.
+
+### 14.2 Sending it
+
+`pol reduce <problem> <entry> [<other files>…]` signs a manifest of 1.2 and sends it as in section 2. The
+response, status and errors are those of an answer, with these differences:
+
+- The receipt has `"kind": "reduction"`; an answer's receipt has no `kind`. It is signed as in 2.3.
+- 409 `already_reduced` when the parent has a checked plan already: a problem has one.
+- 409 `problem_solved` as for an answer: a solved problem needs no pieces.
+- `status` ends in `reduced`, `not_proved` or `error`.
+
+### 14.3 Checking it
+
+The run is that of an answer (4.2), without `--no-sorry`. The judge (4.4) gives `reduced` only when all of
+these hold, and `not_proved` with the reason otherwise:
+
+1. The certificate checks, as for an answer, and the names in it are plain (4.4).
+2. The theorem named for the parent is in `resting`, not in `theorems`. A theorem with nothing open is a
+   whole proof: send it as an answer.
+3. Its text, rendered as for an answer, equals the pinned statement.
+4. It rests on 1 to 20 open statements. Each is stated by a theorem of its own, with a plain name of at
+   most 80 characters, and no two have one name. The text of what is still to be shown is printable and
+   at most 300 characters.
+5. Each open statement renders as an open goal (`canonical_goal` in `cli/pol.py`, as a goal is pinned),
+   under the name of the theorem that states it. That text is the piece's pinned statement.
+
+A `reduced` verdict has, besides the fields of 4.4, `pieces`, sorted by theorem:
+
+```json
+{ "id": "…", "attempt": 1, "result": "reduced", "reason": "…", "certFingerprint": "…",
+  "provedInstead": null, "logTail": "…", "wallMs": 1234,
+  "pieces": [ { "theorem": "for_a_fast_one", "gap": "a fast one goes past every mark",
+                "statement": "for_a_fast_one\n  …\n  # Totum open goal v1" } ] }
+```
+
+### 14.4 What the server does with it
+
+For a `reduced` verdict the server, in one step:
+
+- lists each piece as a problem of its own, published at once: `parent` is the parent's id, `gap` the
+  piece's `gap`, `theorem` and `statement` as the verdict says, and the plan's entry file as its program.
+  An answer to a piece proves that theorem, in those words, with nothing open (`--no-sorry`), as for any
+  problem.
+- keeps the entry file as the parent's plan, with `reduction` `{ "by": <handle>, "at": <time>,
+  "checked": true, "submission": <id> }`. A plan that a person read (`checked` false or missing) is
+  replaced by it.
+
+The parent keeps its own statement and can still be answered whole.
+
 # Official problems with incomplete formalization
 
 An official problem may publish its full `problem.totum.py` before it has a

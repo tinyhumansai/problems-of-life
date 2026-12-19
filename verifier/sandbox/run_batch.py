@@ -87,9 +87,11 @@ STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\
 URL_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")
 NAME_PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$")  # protocol 1.1: never ".", ".." or empty
 
-# The answer's container runs this as user 65534. The two limits, the Python line and the entry's path
-# arrive as $1-$4, so nothing from the claim is ever pasted into shell text.
-RUN_SCRIPT = 'ulimit -t "$1" && exec timeout -s KILL "$2" python -c "$3" --no-sorry --proofs /out/proofs.json "$4" > /out/run.log 2>&1'
+# The answer's container runs this as user 65534. The two limits, the Python line, the entry's path and
+# the gaps option arrive as $1-$5, so nothing from the claim is ever pasted into shell text. $5 is
+# --no-sorry for an answer, and --sorries for a reduction, whose stated pieces are gaps on purpose
+# (docs/answer-protocol.md 14.3): it lists them in the log, and the judge reads what rests on them.
+RUN_SCRIPT = 'ulimit -t "$1" && exec timeout -s KILL "$2" python -c "$3" "$5" --proofs /out/proofs.json "$4" > /out/run.log 2>&1'
 # The same command shape, once per batch: proves the image, the limits and totum work in the sandbox.
 CHECK_SCRIPT = 'ulimit -t "$1" && exec timeout -s KILL "$2" python -c "$3" --help'
 # Prints one output: its full size on the first line, then its bytes cut to $2. A regular file only,
@@ -548,6 +550,7 @@ class Item:
     limits: Limits | None = None
     folder: Path | None = None  # holds the checked problem.totum.py, or every file of a version 2 answer
     entry: str = ANSWER_NAME  # the file to run, relative to the folder
+    reduction: bool = False  # a reduction (protocol 14): it runs without --no-sorry
     infra: Infra | None = None  # set when the answer cannot be run
     unreportable: str = ""  # set when there is no way to upload its meta.json
     started: bool = False  # its own container was started (or may have been): from then a failure counts
@@ -727,6 +730,7 @@ def take(index: int, entry: object, work: Path, docker: Docker) -> Item:
         return item
     assert isinstance(attempt, int)
     item.ident, item.attempt, item.forms = ident, attempt, {"meta": meta_form}
+    item.reduction = entry.get("reduction") is True
     try:
         try:
             item.forms["proofs"] = parse_form(uploads.get("proofs"))
@@ -810,7 +814,7 @@ def run_sandboxed(docker: Docker, box: Sandbox, item: Item, extra: str | None = 
              "--mount", mount_spec("bind", item.folder, WORK_MOUNT, readonly=True),
              "--mount", mount_spec("volume", volume, "/out"),
              box.image, "sh", "-c", RUN_SCRIPT, "sh", str(limits.cpu), str(limits.wall), box.code,
-             f"{WORK_MOUNT}/{item.entry}"],
+             f"{WORK_MOUNT}/{item.entry}", "--sorries" if item.reduction else "--no-sorry"],
         )  # fmt: skip
         launched = time.monotonic()
         # From here the answer's code may have run, so a later failure is not "never started". A docker run

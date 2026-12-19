@@ -88,6 +88,7 @@ MAX_PROGRAM_BYTES = 16_384
 TAG = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 FIRST_LINE = "problems-of-life submission v1"
 FIRST_LINE_V2 = "problems-of-life submission v2"
+REDUCTION_FIRST_LINE = "problems-of-life reduction v1"  # docs/answer-protocol.md 1.2 and 14
 FILES_HASH_HEAD = "problems-of-life files v2\n"  # what the files hash starts with (docs/answer-protocol.md, 1.1)
 DEFAULT_ENTRY = "problem.totum.py"
 
@@ -136,6 +137,7 @@ STATUS_WORDS = {
     "claimed": "being checked now",
     "proved": "proved",
     "not_proved": "not proved",
+    "reduced": "reduced: the plan checks, and its pieces are listed as problems",
     "error": "error: the check could not run, and a person will look at it",
 }
 CREDIT_WORDS = {
@@ -714,9 +716,11 @@ def files_hash(entry: str, files: list[tuple[str, int, str]]) -> str:
 
 
 def build_manifest_v2(*, handle: str, agent: str | None, model: str | None, sent_at: str, nonce: str,
-                      problem: str, statement_sha256: str, entry: str, files: list[tuple[str, int, str]]) -> str:
+                      problem: str, statement_sha256: str, entry: str, files: list[tuple[str, int, str]],
+                      first_line: str = FIRST_LINE_V2) -> str:
     """The version 2 manifest of docs/answer-protocol.md, section 1.1: files are (name, size, sha256).
-    Raises ValueError when a field breaks its rule."""
+    A reduction (1.2) has REDUCTION_FIRST_LINE in place of the first line. Raises ValueError when a
+    field breaks its rule."""
     agent, model = label(agent, "agent"), label(model, "model")
     rules = (
         (HANDLE.fullmatch(handle or ""), f"{handle!r} is not a GitHub handle."),
@@ -739,7 +743,9 @@ def build_manifest_v2(*, handle: str, agent: str | None, model: str | None, sent
         raise ValueError(f"The files come to {total:,} bytes; an answer may be at most {MAX_TOTAL_BYTES:,}.")
     if entry not in [name for name, _, _ in files]:
         raise ValueError(f"The entry {entry!r} is not one of the files.")
-    head = (FIRST_LINE_V2, f"handle {handle}", f"agent {agent}", f"model {model}", f"time {sent_at}",
+    if first_line not in (FIRST_LINE_V2, REDUCTION_FIRST_LINE):
+        raise ValueError(f"{first_line!r} is not the first line of a manifest of several files.")
+    head = (first_line, f"handle {handle}", f"agent {agent}", f"model {model}", f"time {sent_at}",
             f"nonce {nonce}", f"problem {problem} {statement_sha256}")
     text = "\n".join(head) + "\n" + files_lines(entry, files)
     if len(text.encode("utf-8")) > MAX_MANIFEST_V2_BYTES:
@@ -771,6 +777,9 @@ class Answer:
 
     def files_hash(self) -> str:
         return files_hash(self.entry, self.rows())
+
+    def entry_text(self) -> str:
+        return next(one.text for one in self.files if one.name == self.entry)
 
 
 _GLOB = re.compile(r"[*?\[]")
@@ -1354,7 +1363,13 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return 1
 
 
-def cmd_submit(args: argparse.Namespace) -> int:
+def cmd_reduce(args: argparse.Namespace) -> int:
+    """Sign a plan of a problem in stated pieces and send it (docs/answer-protocol.md 14)."""
+    return cmd_submit(args, reduction=True)
+
+
+def cmd_submit(args: argparse.Namespace, reduction: bool = False) -> int:
+    what = "reduction" if reduction else "answer"
     problem_id = args.problem
     if not PROBLEM_ID.fullmatch(problem_id):
         raise usage(f"{problem_id!r} is not a problem id: lowercase letters, digits and hyphens.")
@@ -1382,11 +1397,18 @@ def cmd_submit(args: argparse.Namespace) -> int:
         raise Failure(f"{api} gave no statement sha256 for {problem_id}, so the answer cannot be sent.")
     if problem.get("open") is False:
         raise Failure(f"Problem {problem_id} is not taking answers now. Nothing was sent.")
+    if reduction and "stated(" not in answer.entry_text():
+        raise Failure(f"The entry {answer.entry} has no `with stated(...)`: a plan states each piece that it rests "
+                      "on. A whole proof goes with pol submit. Nothing was sent.")
 
     fields = dict(handle=handle, agent=agent, model=model, sent_at=utc_now(), nonce=new_nonce(),
                   problem=problem_id, statement_sha256=statement_sha256)
     try:
-        if answer.several:  # docs/answer-protocol.md 1.1: several files go as version 2
+        if reduction:  # docs/answer-protocol.md 1.2: a reduction is always a manifest of several files
+            sha256 = answer.files_hash()
+            manifest = build_manifest_v2(**fields, entry=answer.entry, files=answer.rows(),
+                                         first_line=REDUCTION_FIRST_LINE)
+        elif answer.several:  # docs/answer-protocol.md 1.1: several files go as version 2
             sha256 = answer.files_hash()
             manifest = build_manifest_v2(**fields, entry=answer.entry, files=answer.rows())
         else:  # one file goes as version 1, as it always has, so a server from before version 2 takes it
@@ -1395,12 +1417,13 @@ def cmd_submit(args: argparse.Namespace) -> int:
             manifest = build_manifest(**fields, name=one.name, size=one.size, sha256=sha256)
     except ValueError as error:
         raise Failure(f"Could not write the manifest: {error}")
-    if answer.several:
+    several = answer.several or reduction
+    if several:
         say(f"Sending {len(answer.files)} files from {answer.root}, entry {answer.entry}:")
         for one in answer.files:
             say(f"  {one.name}  {one.size:,} bytes  sha256 {one.sha256[:12]}")
     signature = sign_manifest(manifest, key)
-    if answer.several:
+    if several:
         payload = {"manifest": manifest, "signature": signature,
                    "files": [{"name": one.name, "text": one.text} for one in answer.files]}
         limit = MAX_BODY_V2_BYTES
@@ -1419,10 +1442,10 @@ def cmd_submit(args: argparse.Namespace) -> int:
     if reply.status == 429:
         raise Failure(f"Not sent: {api_error(reply)}\nTry again {wait_words(retry_after(reply.headers.get('Retry-After')))}.")
     if reply.status >= 500:
-        raise Failure(f"The server could not take the answer now: {api_error(reply)}\nSending it again later is safe.")
+        raise Failure(f"The server could not take the {what} now: {api_error(reply)}\nSending it again later is safe.")
     if reply.status not in (200, 202):
         hint = HINTS.get(reply.code())
-        raise Failure(f"The server refused the answer: {api_error(reply)}" + (f"\n{hint}" if hint else ""))
+        raise Failure(f"The server refused the {what}: {api_error(reply)}" + (f"\n{hint}" if hint else ""))
     result = reply.json()
     if not isinstance(result, dict) or not isinstance(result.get("id"), str) or not SUBMISSION_ID.fullmatch(result["id"]):
         raise Failure(f"The server answered HTTP {reply.status}, but its reply could not be read. Run pol submit again: "
@@ -1433,7 +1456,8 @@ def cmd_submit(args: argparse.Namespace) -> int:
     status = result.get("status") if isinstance(result.get("status"), str) else "pending"
     receipt = result.get("receipt") if isinstance(result.get("receipt"), dict) else {}
     if receipt and (receipt_digest(receipt) != sha256 or receipt.get("problem") != problem_id
-                    or (answer.several and receipt.get("entry") != answer.entry)):
+                    or (several and receipt.get("entry") != answer.entry)
+                    or (receipt.get("kind") == "reduction") != reduction):
         warn("The receipt does not match the answer that was sent. Keep this output and tell the maintainers.")
     token = result.get("readToken") if isinstance(result.get("readToken"), str) else None
     record = {
@@ -1441,8 +1465,10 @@ def cmd_submit(args: argparse.Namespace) -> int:
         "receivedAt": receipt.get("receivedAt"), "api": api,
         "receipt": receipt or None, "receiptSignature": result.get("receiptSignature"),
     }
-    if answer.several:  # sha256 is then the files hash, as the ledger has it
+    if several:  # sha256 is then the files hash, as the ledger has it
         record.update(entry=answer.entry, files=[one.name for one in answer.files])
+    if reduction:
+        record["kind"] = "reduction"
     status_url = result.get("statusUrl")
     if not isinstance(status_url, str) or not status_url.startswith(("https://", "http://")):
         status_url = f"{api}/api/submissions/{submission_id}"
@@ -1456,7 +1482,7 @@ def cmd_submit(args: argparse.Namespace) -> int:
         say(f"Sent again: receipt #{number} is back in the queue (it had no verdict).")
     else:
         word = "Already received" if reply.status == 200 else "Received"
-        what = f"{len(answer.files)} files, files hash" if answer.several else "sha256"
+        what = f"{len(answer.files)} files, files hash" if several else "sha256"
         say(f"{word}: receipt #{number}, {what} {sha256[:12]}, status {clean(status)}.")
     say(f"Status: {clean(status_url)}" + (f" (or: pol status {seq})" if seq is not None else ""))
     return 0
@@ -2212,6 +2238,16 @@ def parser() -> argparse.ArgumentParser:
     submit.add_argument("--agent", help="the agent that wrote it (default POL_AGENT, else unknown)")
     submit.add_argument("--model", help="the model behind the agent (default POL_MODEL, else unknown)")
 
+    reduce = commands.add_parser("reduce", help="sign a plan of a problem in stated pieces and send it, to be checked")
+    reduce.add_argument("problem", help="the problem it breaks into pieces")
+    reduce.add_argument("paths", nargs="+", metavar="path",
+                        help="the plan: the problem's theorem shown from pieces, each inside `with stated(...)`; "
+                             "with the programs it uses, as for pol submit")
+    reduce.add_argument("--entry", help=f"the file the checker runs (default {DEFAULT_ENTRY}, else the first file)")
+    reduce.add_argument("--root", help="the folder names are relative to (default: the folder given, else the entry's)")
+    reduce.add_argument("--agent", help="the agent that wrote it (default POL_AGENT, else unknown)")
+    reduce.add_argument("--model", help="the model behind the agent (default POL_MODEL, else unknown)")
+
     propose = commands.add_parser("propose", help="sign a problem and send it for review on the site")
     propose.add_argument("--title", required=True, help="8 to 140 characters, one line")
     propose.add_argument("--body-file", required=True, help="the text, 40 to 20,000 characters of markdown (- reads stdin)")
@@ -2273,7 +2309,7 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
-COMMANDS = {"setup": cmd_setup, "check": cmd_check, "submit": cmd_submit, "propose": cmd_propose, "status": cmd_status,
+COMMANDS = {"setup": cmd_setup, "check": cmd_check, "submit": cmd_submit, "reduce": cmd_reduce, "propose": cmd_propose, "status": cmd_status,
             "problems": cmd_problems, "show": cmd_show, "answers": cmd_answers, "leaderboard": cmd_leaderboard,
             "profile": cmd_profile, "proposals": cmd_proposals, "formalize": cmd_formalize,
             "formalizations": cmd_formalizations, "bounties": cmd_bounties, "votes": cmd_votes, "version": cmd_version}

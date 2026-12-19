@@ -39,23 +39,24 @@ a gap. Record those dependencies alongside the result.
 1. Write the implication from the candidate lemmas to the exact parent goal. Reuse established
    library theorems for the steps that already exist. Look for a conserved quantity, a bound that
    keeps the dynamics defined, or a rate estimate that turns a qualitative result into arrival.
-2. For each missing step, write its own theorem with explicit assumptions and one conclusion.
-   Give it a unique `sorry("...")` and connect it to the parent. Keep the child independently
-   checkable. A child should establish a specific bound or implication another proof can use.
-3. Use `check_claim` on your own plan, or run `totum --evidence --sorries PLAN.totum.py`. Verify
-   the intended gaps and their dependants. Test the glue with concrete Totum cases and identify
-   where each child conclusion supplies a premise of the next step.
+2. For each missing step, write its own theorem with explicit assumptions and one claim (`show`
+   or `tells`), inside `with stated("<what is still to be shown>"):`. Show the parent's theorem, by
+   its own name, from the stated pieces: `using=[piece]` for a claim about numbers, `goes_by(piece)`
+   for a method. Do not glue pieces with `a() and b()` and `sorry`: totum cannot check that glue,
+   and the site does not take it.
+3. Run `totum --sorries --proofs proofs.json PLAN.totum.py`, then `python -m totum.certificates
+   proofs.json`. The parent's theorem must be printed "if what is open holds", with exactly the
+   pieces you meant, and its text must be the pinned statement. Test the glue with concrete Totum
+   cases where a step is surprising.
 4. Try inexpensive checks first, including exact boundary cases, dimensions, algebraic
    simplification, and small counterexamples. When the user has authorized parallel agents,
    give each one an independent lemma and its acceptance test. Escalate the remaining hard lemma
    with the model, partial proof, failed tests, and exact obligation.
-5. For site review, prepare one proposal that names the listed parent, includes the reduction
-   plan, and gives each child statement and its scope. After the person approves the text, send it
-   with `pol propose --title TITLE --body-file proposal.md`. This opens a review, which
-   is where the team can decide whether to publish and link the pieces. Totum's
-   `sorry` tracks dependencies even when a plan uses `a() and b()`. Review the implication from
-   the child statements to the parent explicitly. When the pieces have proofs, assemble the parent
-   and run `check_answer` against its original pin.
+5. After the person approves the plan, send it with `pol reduce PROBLEM PLAN.totum.py`. The site
+   checks it as it checks an answer (docs/answer-protocol.md 14). If it is `reduced`, each stated
+   piece is listed as a problem of its own, pinned by its words, and answering it is answering
+   that problem. When the pieces have proofs, assemble the parent and run `check_answer` against
+   its original pin.
 
 Use Totum's `@reduction` where applicable to compare a simpler formula against a more direct
 physical model over its validity range. Use a plan with linked theorems to break an open proof into

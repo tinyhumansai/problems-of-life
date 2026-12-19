@@ -256,7 +256,7 @@ def home_tmp() -> Path:
 
 
 def entry(store: Storage, batch: str, ident: str, content: bytes, *, sha256: str | None = None,
-          limits: dict | None = None, path: str | None = None) -> dict:
+          limits: dict | None = None, path: str | None = None, reduction: bool = False) -> dict:
     """One claimed answer (protocol 4.1) whose links point at the fake storage."""
     path = path or f"/answers/{ident}.totum.py"
     if path not in store.files and not path.endswith(".missing"):
@@ -275,6 +275,7 @@ def entry(store: Storage, batch: str, ident: str, content: bytes, *, sha256: str
         store.forms[key] = fields
         uploads[kind] = {"url": f"{store.base}/bucket", "fields": fields}
     return {
+        **({"reduction": True} if reduction else {}),
         "id": ident,
         "attempt": 1,
         "problem": "escape-for-good",
@@ -403,6 +404,9 @@ class Test2Batch(unittest.TestCase):
         for name, text in EXTRA.items():
             (answers / f"{name}.totum.py").write_text(text, encoding="utf-8")
         correct = (FIXTURES / "correct.totum.py").read_bytes()
+        # The same theorem, stated and not shown: a plan of one piece (protocol 14).
+        stated = correct.replace(b"    with given(spare", b'    with stated("it is still to be shown"), given(spare')
+        assert stated != correct
         cls.ids = {}
 
         def add(short: str, content: bytes, **options) -> dict:
@@ -425,6 +429,8 @@ class Test2Batch(unittest.TestCase):
             add("notfound", correct, path="/answers/gone.missing"),
             add("blocked1", b"import pathlib\n"),
             add("badform1", correct),
+            add("stated01", stated),
+            add("reduces1", stated, reduction=True),
         ]
         two = FIXTURES / "two-files"
 
@@ -546,6 +552,18 @@ class Test2Batch(unittest.TestCase):
         self.assertIn(b"problem.totum.py: ok", log)  # mounted under the one suffix totum takes
         self.assertEqual(meta["logBytes"], len(log))
         self.assertEqual([u["status"] for u in self.uploads("correct1", "run.log")], [503, 204])  # retried
+
+    def test_an_answer_runs_with_no_sorry_and_a_stated_piece_fails_it(self) -> None:
+        meta = self.meta("stated01")
+        self.assertEqual((meta["infra"], meta["exitCode"]), (None, 1))
+        self.assertIn(b"still to show: it is still to be shown", self.stored("stated01", "run.log"))
+
+    def test_a_reduction_runs_without_no_sorry_and_writes_its_open_statement(self) -> None:
+        meta = self.meta("reduces1")
+        self.assertEqual((meta["infra"], meta["exitCode"]), (None, 0))
+        proofs = json.loads(self.stored("reduces1", "proofs.json"))
+        self.assertEqual([s.get("open") for s in proofs["statements"]], ["it is still to be shown"])
+        self.assertIn(b"not finished", self.stored("reduces1", "run.log"))
 
     def test_version_2_answer_imports_its_helper_and_proves(self) -> None:
         meta = self.meta("twofile1")

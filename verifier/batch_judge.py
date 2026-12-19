@@ -48,7 +48,7 @@ except ModuleNotFoundError as missing:
           "3ae335d (2026-12-14), when the package was `chemlean`. This judge reads only `totum`. "
           "Nothing was judged.", file=sys.stderr)
     sys.exit(3)
-from goal_statement import GOAL_MARKER, render_goal
+from goal_statement import GOAL_MARKER, canonical_goal, render_goal
 from judge import MAX_LOG_CHARS, MAX_PROOFS_BYTES, different_statement, normal, render
 
 META_BYTES = 65_536
@@ -87,7 +87,10 @@ KNOWN_STEPS = {
     "use", "whole", "window",
 }
 
-RESULTS = ("proved", "not_proved", "infra_error")
+RESULTS = ("proved", "not_proved", "infra_error", "reduced")
+# A reduction (protocol 14): how many pieces it may have, and how long what is still to be shown may be.
+MOST_PIECES = 20
+MAX_GAP_CHARS = 300
 NOT_THEIR_FAULT = "This is not the answer's fault."
 BAD_META = f"The runner's meta.json is not as docs/answer-protocol.md 4.2 says. {NOT_THEIR_FAULT}"
 # The totum the runner installed, as the claim gave it and the judge inputs repeat it (protocol 4.1, 4.3).
@@ -130,6 +133,9 @@ def read_inputs(path: Path) -> tuple[list[dict], object]:
                 not isinstance(url, str) or urllib.parse.urlsplit(url).scheme not in ("http", "https")
             ):
                 raise ValueError(f"{where} has a {name} link that is not http or https")
+        reduction = one.get("reduction", False)
+        if type(reduction) is not bool:
+            raise ValueError(f"{where} has a reduction field that is not true or false")
         answers.append(
             {
                 "id": one["id"],
@@ -137,6 +143,7 @@ def read_inputs(path: Path) -> tuple[list[dict], object]:
                 "theorem": one["theorem"],
                 "pinned": normal(one["statement"]),
                 "outputs": links,
+                "reduction": reduction,
             }
         )
     return answers, inputs.get("totum")
@@ -218,7 +225,8 @@ def log_tail(body: bytes | None) -> str:
 
 
 def verdict(answer: dict, result: str, reason: str, tail: str = "", fingerprint: str | None = None,
-            instead: str | None = None, wall_ms: int | None = None, ran: bool = True) -> dict:
+            instead: str | None = None, wall_ms: int | None = None, ran: bool = True,
+            pieces: list[dict] | None = None) -> dict:
     """One verdict: the fields of protocol 4.4 and `wallMs`, cut to what the API takes.
 
     `"ran": false` is there only when the answer's own code never started, so the try is not its own.
@@ -235,6 +243,8 @@ def verdict(answer: dict, result: str, reason: str, tail: str = "", fingerprint:
     }
     if not ran:
         one["ran"] = False
+    if pieces is not None:
+        one["pieces"] = pieces
     return one
 
 
@@ -282,7 +292,12 @@ def judge(answer: dict, folder: Path) -> dict:
     path = folder / "proofs.json"
     path.write_bytes(proofs)
     open_goal = answer["pinned"].endswith(GOAL_MARKER)
-    report = check_isolated(path, answer["theorem"], open_goal) if open_goal else check_isolated(path, answer["theorem"])
+    if answer.get("reduction"):
+        report = check_isolated(path, answer["theorem"], open_goal, reduction=True)
+    elif open_goal:
+        report = check_isolated(path, answer["theorem"], open_goal)
+    else:
+        report = check_isolated(path, answer["theorem"])
     if report is None:
         return done("not_proved", "The certificate check went over its limits.")
     if "unreadable" in report:
@@ -293,6 +308,14 @@ def judge(answer: dict, folder: Path) -> dict:
         return done("not_proved", "The certificate checker refused the proof: " + "; ".join(report["problems"]))
 
     found, name = report["found"], answer["theorem"]
+    if answer.get("reduction"):
+        return judge_plan(answer, report, done)
+    if not found and report.get("resting"):
+        return done(
+            "not_proved",
+            f"The theorem {name!r} rests on stated pieces that are not shown (`with stated(...)`). Prove "
+            "them, or send the plan as a reduction with `pol reduce`.",
+        )
     if not found:  # The same words as judge.py.
         return done(
             "not_proved",
@@ -310,6 +333,43 @@ def judge(answer: dict, folder: Path) -> dict:
         "not_proved",
         different_statement(answer["pinned"], found[0]["text"]),
         instead=found[0]["text"],
+    )
+
+
+def judge_plan(answer: dict, report: dict, done) -> dict:
+    """Decide a reduction (protocol 14.3) from the child's report on its proofs file."""
+    name = answer["theorem"]
+    if report.get("whole"):
+        return done(
+            "not_proved",
+            f"The theorem {name!r} is shown with nothing open: it is a whole proof, not a plan. Send it as "
+            "an answer with `pol submit`.",
+        )
+    found = report["found"]
+    if not found:
+        return done(
+            "not_proved",
+            f"The proofs file has no theorem named {name!r} that rests on stated pieces. A plan states each "
+            "piece inside `with stated(\"...\"):` and shows the problem's theorem from them.",
+        )
+    plan = found[0]
+    if not (plan["complete"] and normal(plan["text"]) == answer["pinned"]):
+        return done("not_proved", different_statement(answer["pinned"], plan["text"]), instead=plan["text"])
+    if "refused" in plan:
+        return done("not_proved", plan["refused"])
+    pieces = plan["pieces"]
+    for piece in pieces:
+        # Its words, under the problem's own name: a piece that says what the problem says leaves it as it was.
+        as_parent = normal(name + piece["statement"][len(piece["theorem"]):])
+        if piece["theorem"] == name or as_parent == answer["pinned"]:
+            return done("not_proved", f"The piece {piece['theorem']!r} states the problem itself: a plan breaks it "
+                        "into smaller pieces.")
+    listed = ", ".join(piece["theorem"] for piece in pieces)
+    return done(
+        "reduced",
+        f"The plan checks: the pinned statement holds if each of its {len(pieces)} stated pieces does ({listed}).",
+        fingerprint=plan["fingerprint"],
+        pieces=pieces,
     )
 
 
@@ -345,11 +405,13 @@ def read_meta(body: bytes, answer: dict) -> dict | None:
 # --- The certificate check, in a child process. ---
 
 
-def check_isolated(path: Path, theorem: str, open_goal: bool = False) -> dict | None:
+def check_isolated(path: Path, theorem: str, open_goal: bool = False, reduction: bool = False) -> dict | None:
     """Run --check-one in a child process. None if it went over its limits: killed, crashed or too slow."""
     command = [sys.executable, str(Path(__file__).resolve()), "--check-one", str(path), f"--theorem={theorem}"]
     if open_goal:
         command.append("--open-goal")
+    if reduction:
+        command.append("--reduction")
     try:
         child = subprocess.run(
             command,
@@ -380,12 +442,23 @@ def is_report(report: object) -> bool:
         return isinstance(error, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,80}", error) is not None
     if set(report) == {"untrusted"}:
         return isinstance(report["untrusted"], str) and 0 < len(report["untrusted"]) <= 1_000
-    if set(report) != {"problems", "found"} or not isinstance(report["problems"], list):
+    if set(report) == {"problems", "found", "whole"}:
+        if report["whole"] is not True or report["problems"] != [] or report["found"] != []:
+            return False
+    elif set(report) == {"problems", "found", "resting"}:
+        if report["resting"] is not True or report["problems"] != [] or report["found"] != []:
+            return False
+    elif set(report) != {"problems", "found"}:
+        return False
+    if not isinstance(report["problems"], list):
         return False
     if not isinstance(report["found"], list) or not all(isinstance(p, str) for p in report["problems"]):
         return False
     for one in report["found"]:
-        if not isinstance(one, dict) or set(one) != {"text", "complete", "fingerprint"}:
+        if not isinstance(one, dict):
+            return False
+        keys = set(one) - {"pieces", "refused"}
+        if keys != {"text", "complete", "fingerprint"} or not is_plan_part(one):
             return False
         if not isinstance(one["text"], str) or type(one["complete"]) is not bool:
             return False
@@ -394,7 +467,24 @@ def is_report(report: object) -> bool:
     return True
 
 
-def check_one(path: Path, theorem: str, open_goal: bool = False) -> int:
+def is_plan_part(one: dict) -> bool:
+    """Whether what a child says of a plan's pieces has the shape that read_plan gives."""
+    if "refused" in one:
+        return "pieces" not in one and isinstance(one["refused"], str) and 0 < len(one["refused"]) <= 1_000
+    if "pieces" not in one:
+        return True
+    pieces = one["pieces"]
+    if not isinstance(pieces, list) or not 0 < len(pieces) <= MOST_PIECES:
+        return False
+    return all(
+        isinstance(piece, dict)
+        and set(piece) == {"theorem", "gap", "statement"}
+        and all(isinstance(piece[key], str) for key in piece)
+        for piece in pieces
+    )
+
+
+def check_one(path: Path, theorem: str, open_goal: bool = False, reduction: bool = False) -> int:
     """The child: check one proofs.json under hard limits and print a small JSON report.
 
     Prints {"unreadable": <error>} if the file cannot be read, {"untrusted": <reason>} if a theorem
@@ -408,8 +498,13 @@ def check_one(path: Path, theorem: str, open_goal: bool = False) -> int:
         if checked.problems:
             problems = [problem[:MAX_PROBLEM_CHARS] for problem in checked.problems[:MAX_PROBLEMS]]
             report: dict = {"problems": problems, "found": []}
+        elif reduction:
+            report = read_plan(theorem, data, checked, open_goal)
         else:
             report = read_theorem(theorem, data, checked, open_goal)
+            if not report.get("found") and "untrusted" not in report:
+                if any(name == theorem for name, _, _ in getattr(checked, "resting", [])):
+                    report["resting"] = True
     except MemoryError:
         raise  # Over the limit: the parent sees the crash.
     except Exception as error:  # Untrusted input: any failure to read it is a refusal, as in judge.py.
@@ -442,8 +537,9 @@ def read_theorem(theorem: str, data: dict, checked: certificates.Checked, open_g
     If the text of any of them cannot be trusted, the report says why instead, and nothing else.
     """
     found = []
-    # check() lists the theorems of a file that checks in the file's order, one for each entry.
-    for entry, (name, shown) in zip(data["theorems"], checked.theorems, strict=True):
+    # check() lists the theorems of a file that checks in the file's order, one for each entry that rests
+    # on nothing open. A totum from before `stated` (0.9.0) has no `rests`: every entry is in `theorems`.
+    for entry, (name, shown) in zip(whole_entries(data, checked), checked.theorems, strict=True):
         if name != theorem:
             continue
         why = distrust(name, data, entry, shown)
@@ -460,6 +556,79 @@ def read_theorem(theorem: str, data: dict, checked: certificates.Checked, open_g
                 }
             )
     return {"problems": [], "found": found}
+
+
+def whole_entries(data: dict, checked: certificates.Checked) -> list[dict]:
+    """The file's theorems that are in `checked.theorems`, in its order."""
+    rests = getattr(checked, "rests", None) or [False] * len(data["theorems"])
+    return [entry for entry, rest in zip(data["theorems"], rests, strict=True) if not rest]
+
+
+def resting_entries(data: dict, checked: certificates.Checked) -> list[dict]:
+    """The file's theorems that are in `checked.resting`, in its order."""
+    rests = getattr(checked, "rests", None) or [False] * len(data["theorems"])
+    return [entry for entry, rest in zip(data["theorems"], rests, strict=True) if rest]
+
+
+def read_plan(theorem: str, data: dict, checked: certificates.Checked, open_goal: bool = False) -> dict:
+    """The child's report on a reduction (protocol 14.3) whose file checks.
+
+    The plan has one theorem by the problem's name. It is in `resting` (not in `theorems`), its text is
+    as for an answer, and each open statement that it rests on becomes a piece: the theorem that states
+    it, what is still to be shown, and its text as an open goal is pinned. What a piece cannot be is
+    said in `refused`; the parent decides first whether the text is the pinned one.
+    """
+    paired = zip(resting_entries(data, checked), getattr(checked, "resting", []), strict=True)
+    resting = [(entry, one) for entry, one in paired if entry["name"] == theorem]
+    if any(name == theorem for name, _ in checked.theorems) and not resting:
+        return {"problems": [], "found": [], "whole": True}
+    if not resting:
+        return {"problems": [], "found": []}
+    if sum(entry["name"] == theorem for entry in data["theorems"]) != 1:
+        return {"untrusted": f"The plan has more than one theorem named {theorem!r}; it has one."}
+    [(entry, (name, shown, opened))] = resting
+    why = distrust(name, data, entry, shown)
+    if why is not None:
+        return {"untrusted": why}
+    goal = render_goal(name, data, entry) if open_goal else None
+    text = goal or render(name, shown)
+    found = {"text": text[:MAX_TEXT_CHARS], "complete": len(text) <= MAX_TEXT_CHARS,
+             "fingerprint": fingerprint(data, entry)}
+    pieces, refused = plan_pieces(data, opened)
+    if refused is None:
+        found["pieces"] = pieces
+    else:
+        found["refused"] = refused
+    return {"problems": [], "found": [found]}
+
+
+def plan_pieces(data: dict, opened: list) -> tuple[list[dict], str | None]:
+    """Each open statement that a plan rests on, as a piece: (pieces, None), or ([], why it cannot be one)."""
+    if not 0 < len(opened) <= MOST_PIECES:
+        return [], f"A plan rests on 1 to {MOST_PIECES} stated pieces; this one rests on {len(opened)}."
+    pieces = []
+    for stating, gap, words in opened:
+        if not stating:
+            return [], "An open statement is stated by no theorem: each piece is a theorem of its own."
+        if not is_plain(stating, MAX_THEOREM_NAME_CHARS):
+            return [], not_plain(f"a piece is named {stating!r:.100}", MAX_THEOREM_NAME_CHARS)
+        if not gap or not gap.isprintable() or len(gap) > MAX_GAP_CHARS:
+            return [], (f"What is still to be shown in {stating!r} is printable text of 1 to {MAX_GAP_CHARS} "
+                        "characters.")
+        entries = [entry for entry in data["theorems"] if entry["name"] == stating]
+        if len(entries) != 1:
+            return [], f"The plan has {len(entries)} theorems named {stating!r}; a piece has one."
+        raws = [data["statements"][n] for n in entries[0]["shows"] if "open" in data["statements"][n]]
+        raws = [raw for raw in raws if certificates.in_words(certificates._read_statement(raw)) == words]
+        statement = canonical_goal(stating, raws[0]) if len(raws) == 1 else None
+        if statement is None:
+            return [], (f"The piece {stating!r} cannot be pinned as a goal: state one claim about numbers or one "
+                        "method, with plain names, and nothing that a goal leaves out (limits, events).")
+        pieces.append({"theorem": stating, "gap": gap, "statement": statement})
+    pieces.sort(key=lambda piece: piece["theorem"])
+    if len({piece["theorem"] for piece in pieces}) != len(pieces):
+        return [], "Two open statements are stated by one theorem: each piece is a theorem with one claim."
+    return pieces, None
 
 
 def distrust(name: str, data: dict, theorem: dict, shown: list[list[str]]) -> str | None:
@@ -654,11 +823,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check-one", type=Path, metavar="PROOFS", help="used by the judge itself: check one proofs.json")
     parser.add_argument("--theorem", help="with --check-one: the theorem to look for")
     parser.add_argument("--open-goal", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--reduction", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.check_one is not None:
         if args.theorem is None:
             parser.error("--check-one needs --theorem")
-        return check_one(args.check_one, args.theorem, args.open_goal)
+        return check_one(args.check_one, args.theorem, args.open_goal, args.reduction)
     if args.inputs is None or args.out is None:
         parser.error("--inputs and --out are needed")
 
@@ -690,7 +860,9 @@ def main(argv: list[str] | None = None) -> int:
     # The whole file is the body of one POST: UTF-8 as it is (an emoji is 4 bytes, not 12) and no spaces.
     part.write_text(json.dumps({"verdicts": verdicts}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     os.replace(part, args.out)
-    counts = ", ".join(f"{result} {sum(v['result'] == result for v in verdicts)}" for result in RESULTS)
+    # A batch with no reduction prints the line it always has.
+    shown = [result for result in RESULTS if result != "reduced" or any(v["result"] == result for v in verdicts)]
+    counts = ", ".join(f"{result} {sum(v['result'] == result for v in verdicts)}" for result in shown)
     print(f"{len(verdicts)} verdicts: {counts}.")
     return 0
 

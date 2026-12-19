@@ -136,6 +136,7 @@ jobs:
         run: |
           ~/.venvs/pol-totum/bin/python verifier/test_judge.py
           ~/.venvs/pol-totum/bin/python verifier/test_batch_judge.py
+          ~/.venvs/pol-totum/bin/python verifier/test_reduction_judge.py
           ~/.venvs/pol-totum/bin/python verifier/test_statement_difference.py
       - name: Formalizations
         run: |

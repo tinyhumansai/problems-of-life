@@ -566,6 +566,36 @@ class SubmitTest(PolCase):
         for secret in (READ_TOKEN, body["signature"].splitlines()[1]):
             self.assertNotIn(secret, out + err)
 
+    def test_a_reduction_is_signed_as_one_and_always_lists_its_files(self) -> None:
+        plan = self.tmp / "plan.totum.py"
+        plan.write_text(self.data.decode().replace("    with given(spare", '    with stated("left"), given(spare'))
+        data = plan.read_bytes()
+        sha = hashlib.sha256(data).hexdigest()
+        files_hash = pol.files_hash("plan.totum.py", [("plan.totum.py", len(data), sha)])
+        receipt = self.receipt()
+        receipt["receipt"] = {**receipt["receipt"], "v": 2, "kind": "reduction", "entry": "plan.totum.py",
+                              "files": [{"name": "plan.totum.py", "size": len(data), "sha256": sha}],
+                              "filesHash": files_hash}
+        del receipt["receipt"]["file"]
+        self.api.on("POST", "/api/submissions", (202, receipt, {}))
+        code, out, err = self.run_pol("reduce", PROBLEM_ID, plan)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("does not match", err)
+        body = json.loads(self.posts()[0]["body"])
+        self.assertEqual(set(body), {"manifest", "signature", "files"})
+        lines = body["manifest"].split("\n")
+        self.assertEqual(lines[0], "problems-of-life reduction v1")
+        self.assertEqual(lines[7:], ["entry plan.totum.py", f"file plan.totum.py {len(data)} {sha}", ""])
+        self.assertEqual(verify(body["manifest"], body["signature"], self.tmp).returncode, 0)
+        self.assertEqual(self.saved()[SUBMISSION_ID]["kind"], "reduction")
+        self.assertIn(f"files hash {files_hash[:12]}", out)
+
+    def test_a_reduction_with_nothing_stated_is_not_sent(self) -> None:
+        code, _, err = self.run_pol("reduce", PROBLEM_ID, self.answer)
+        self.assertEqual(code, 1, err)
+        self.assertIn("has no `with stated(...)`", err)
+        self.assertEqual(self.posts(), [])
+
     def test_name_agent_and_model_defaults(self) -> None:
         odd = self.tmp / "My Answer.py"
         shutil.copy(self.answer, odd)
