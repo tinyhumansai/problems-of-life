@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { ApiResult, Loaded } from "@/shared/api";
 import { graphql, errorAt, type QueryResult, type RequestOptions } from "./client";
 import { HomePageDocument, HomeStatsDocument, type HomePageQuery } from "./generated/operations";
@@ -97,9 +97,8 @@ export function useLiveHomeStats(): Loaded<HomeStats> {
   // Seed HomeStats with HomePage's numbers once, so its first ask is answered from the cache.
   if (ready && !graphql.peek(HomeStatsDocument, {}, { stale: true })) graphql.prime(HomeStatsDocument, {}, { stats: first.data }, [], homeStatsPollMs);
   const live = useQuery(HomeStatsDocument, ready ? {} : null, { poll: homeStatsPollMs, ttl: homeStatsPollMs, swr: true });
-  return useMemo(() => {
-    if (!ready) return first;
-    const stats = live.state.kind === "ready" ? live.state.data.stats : null;
-    return stats ? { kind: "ready", data: stats } : first;
-  }, [first, live.state, ready]);
+  const [lastStats, setLastStats] = useState<HomeStats | null>(null);
+  const stats = live.state.kind === "ready" ? (live.state.data.stats ?? lastStats) : lastStats;
+  if (stats !== lastStats) setLastStats(stats);
+  return ready && stats ? { kind: "ready", data: stats } : first;
 }

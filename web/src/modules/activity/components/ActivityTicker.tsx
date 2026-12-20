@@ -173,7 +173,9 @@ export function ActivityTicker({ copy, locale }: ActivityTickerProps) {
           <span aria-hidden className="activity-dot size-1.5 rounded-full bg-proved" />
           {copy.live}
         </span>
-        <div ref={viewport} className="activity-viewport min-w-0 flex-1 overflow-hidden">{body}</div>
+        <div ref={viewport} className="activity-viewport min-w-0 flex-1" onFocus={(event) => {
+          event.target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        }}>{body}</div>
         {canPause ? (
           <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-pressed={paused}
             aria-label={paused ? copy.play : copy.pause} onClick={() => setPaused((p) => !p)}>

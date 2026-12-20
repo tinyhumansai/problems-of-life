@@ -1,10 +1,11 @@
+import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router";
 import { Skeleton } from "@/shared/design-system";
-import { ActivityDocument, useQuery } from "@/shared/graphql";
+import { ActivityDocument, fieldState, useQuery } from "@/shared/graphql";
 import { type Locale, localePath } from "@/shared/i18n";
 import { useArrivals, useNow, useReducedMotion } from "@/shared/time";
-import { describe, type ActivityCopy } from "../lib/describe";
+import { describe, type ActivityCopy, type ActivityItemData } from "../lib/describe";
 import { feedOptions, feedVariables } from "../lib/feed";
 import { ActivityItem } from "./ActivityItem";
 
@@ -15,11 +16,14 @@ const widths = ["w-4/5", "w-3/5", "w-11/12", "w-2/3", "w-3/4"];
 
 /**
  * "Latest" on the home page: the five newest events as rows, from the strip's own query (no extra request).
- * Rows that arrive while the page is open are marked for a moment. Hidden when the feed is off or fails.
+ * Rows that arrive while the page is open are marked for a moment. Hidden when the feed is off or initially fails.
  */
 export function ActivityList({ copy, locale }: { copy: ActivityCopy; locale: Locale }) {
-  const { state } = useQuery(ActivityDocument, feedVariables, feedOptions);
-  const items = state.kind === "ready" ? (state.data.activity?.items ?? null) : null;
+  const query = useQuery(ActivityDocument, feedVariables, feedOptions);
+  const state = fieldState(query, (data) => data.activity, "activity");
+  const [lastItems, setLastItems] = useState<ActivityItemData[] | null>(null);
+  const items = state.kind === "ready" ? state.data.items : lastItems;
+  if (items !== lastItems) setLastItems(items);
   const rows = items?.flatMap((item) => {
     const sentence = describe(item, copy, locale);
     return sentence ? [{ item, sentence }] : [];
@@ -27,7 +31,7 @@ export function ActivityList({ copy, locale }: { copy: ActivityCopy; locale: Loc
   const arrived = useArrivals(rows?.map(({ item }) => item.id) ?? null);
   const now = useNow();
   const reduced = useReducedMotion();
-  if (state.kind === "off" || state.kind === "error" || (state.kind === "ready" && !state.data.activity)) return null;
+  if (state.kind === "off" || (state.kind === "error" && items === null)) return null;
 
   return (
     <section aria-labelledby="home-latest" className="mt-16">

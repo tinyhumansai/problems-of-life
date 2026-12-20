@@ -53,3 +53,9 @@ The home list filters unsupported events before taking five rows and shares the
 ticker's polling schedule. The ticker resumes after focus leaves a removed row
 and takes new items immediately when there is no track. The home statistics keep
 the last live answer while refreshing an expired cache entry.
+
+## 2026-12-20 — Activity keyboard and refresh fixes
+
+The activity strip stops the marquee and reveals each link as it receives
+focus. The home activity list and statistics keep their last successful
+values when a later response contains a GraphQL field error.
