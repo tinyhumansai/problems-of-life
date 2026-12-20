@@ -46,3 +46,10 @@ keeps the last feed after a later error. It applies queued updates when
 scrolling pauses, skips unknown event kinds, and remeasures when its list
 returns after a route or motion preference change. The loading row reserves
 the same height as the strip.
+
+## 2026-12-20 — Activity review follow-up
+
+The home list filters unsupported events before taking five rows and shares the
+ticker's polling schedule. The ticker resumes after focus leaves a removed row
+and takes new items immediately when there is no track. The home statistics keep
+the last live answer while refreshing an expired cache entry.

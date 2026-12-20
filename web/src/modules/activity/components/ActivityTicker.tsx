@@ -13,6 +13,7 @@ import { ActivityItem } from "./ActivityItem";
 // the loop to restart so nothing jumps under the reader. It is not announced to screen readers (a moving
 // strip would talk over the page); its links are the way in.
 
+const tickerOptions = { ...feedOptions, poll: 15_000 };
 const SCROLL_PX_PER_SECOND = 40;
 const SINGLE_ITEM_MS = 6_000;
 /** These pages have no strip: sign-in and the welcome page. */
@@ -28,7 +29,7 @@ const keyOf = (items: readonly ActivityItemData[]) => JSON.stringify(items);
 export function ActivityTicker({ copy, locale }: ActivityTickerProps) {
   const { pathname } = useLocation();
   const hidden = HIDDEN_PATHS.includes(pathname);
-  const query = useQuery(ActivityDocument, hidden ? null : feedVariables, feedOptions);
+  const query = useQuery(ActivityDocument, hidden ? null : feedVariables, tickerOptions);
   const state = fieldState(query, (data) => data.activity, "activity");
   const incoming = state.kind === "ready" ? state.data.items : null;
 
@@ -45,12 +46,18 @@ export function ActivityTicker({ copy, locale }: ActivityTickerProps) {
   const [pending, setPending] = useState<ActivityItemData[] | null>(null);
   const [seen, setSeen] = useState<ActivityItemData[] | null>(null);
 
+  const current = useMemo(() => shown?.flatMap((item) => {
+    const sentence = describe(item, copy, locale);
+    return sentence ? [{ item, sentence }] : [];
+  }), [shown, copy, locale]);
+
   // Measured: the list is wider than the strip, so it moves. Narrower lists stay still.
+  const section = useRef<HTMLElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const firstList = useRef<HTMLUListElement>(null);
   const [overflow, setOverflow] = useState(false);
   const [seconds, setSeconds] = useState(60);
-  const moving = overflow && !reduced;
+  const moving = overflow && !!current?.length && !reduced;
   // New data waits for the loop, unless the strip is still, paused, or in single-item mode.
   const waitForLoop = moving && !held;
 
@@ -72,10 +79,6 @@ export function ActivityTicker({ copy, locale }: ActivityTickerProps) {
     setPending(null);
   }
 
-  const current = useMemo(() => shown?.flatMap((item) => {
-    const sentence = describe(item, copy, locale);
-    return sentence ? [{ item, sentence }] : [];
-  }), [shown, copy, locale]);
   const visible = !hidden && state.kind !== "off" && (state.kind !== "error" || shown !== null);
   if (!visible && (hovered || focused)) {
     setHovered(false);
@@ -89,7 +92,10 @@ export function ActivityTicker({ copy, locale }: ActivityTickerProps) {
     if (!visible || reduced || !box) return;
     const measure = () => {
       const list = firstList.current;
-      if (!list) return;
+      if (!list) {
+        setOverflow(false);
+        return;
+      }
       setOverflow(list.scrollWidth > box.clientWidth);
       setSeconds(Math.max(20, Math.round(list.scrollWidth / SCROLL_PX_PER_SECOND)));
     };
@@ -118,6 +124,15 @@ export function ActivityTicker({ copy, locale }: ActivityTickerProps) {
     const timer = setInterval(() => setIndex((i) => (i + 1) % count), SINGLE_ITEM_MS);
     return () => clearInterval(timer);
   }, [visible, reduced, held, count]);
+
+  // Removing a focused row or the pause button can move focus without firing blur.
+  useEffect(() => {
+    if (!visible || !focused) return;
+    const frame = requestAnimationFrame(() => {
+      if (!section.current?.contains(document.activeElement)) setFocused(false);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [current, focused, index, moving, reduced, visible]);
 
   if (!visible) return null;
   const canPause = moving || (reduced && count > 1);
@@ -149,7 +164,7 @@ export function ActivityTicker({ copy, locale }: ActivityTickerProps) {
   }
 
   return (
-    <section aria-label={copy.label} className="border-b border-line" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+    <section ref={section} aria-label={copy.label} className="border-b border-line" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)} onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}>
