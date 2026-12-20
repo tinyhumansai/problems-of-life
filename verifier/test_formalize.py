@@ -1466,7 +1466,7 @@ class InstanceAndLibrary(unittest.TestCase):
         head = 'from totum import *\nmech = use("mechanics")\nx = unknown("x")\ncase = mech.work(2, 3)\n'
         programs = (
             '@theorem(example=[x == case])\ndef positive():\n    return show(x > 0)\n',
-            '@theorem\ndef moving():\n    return joined([], [(x, 0)], start=[x > 0], '
+            '@theorem\ndef moving():\n    return joined([], [(x, 1)], start=[x > 0], '
             'always=[x > 0], example=[x == case])\n',
         )
         for body in programs:
