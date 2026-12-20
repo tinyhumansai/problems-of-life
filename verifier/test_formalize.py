@@ -857,8 +857,6 @@ class KeptComments(unittest.TestCase):
         self.assertIn("Y - 300000 >= 0", result["statement"])
         self.assertNotIn("quantity", result["statement"])
         self.assertEqual(result["statement"], proof_statement(program))
-        run = run_starter(result["starter"])
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         # The same range on one line of its colon is moved down, not rewritten.
         one_line = program.replace("    ):\n        return", "    ): return")
         self.assertIn('        cap <= quantity("6000000 Pa"),\n    ):\n        return show(', check(one_line, "physics")["starter"])
@@ -925,14 +923,26 @@ class KeptComments(unittest.TestCase):
         self.assertEqual(result["statement"], proof_statement(program))
 
     def test_the_starter_runs_in_totum_and_a_proof_matches_the_statement(self):
-        goal = check(COMMENTED, "physics")
+        # With an instance the starter is the author's text with its return stated, and totum runs it.
+        instance = COMMENTED.replace("@theorem\n", '@theorem(example=[x == quantity("1 m"), y == quantity("2 m")])\n')
+        self.assertNotEqual(instance, COMMENTED)
+        goal = check(instance, "physics")
+        self.assertIn('with stated("Prove the formal goal."):', goal["starter"])
+        self.assertIn("# How far the cart is from the wall, in m.\n", goal["starter"])
         run = run_starter(goal["starter"])
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("sorry", run.stdout + run.stderr)
+        self.assertIn("Prove the formal goal", run.stdout + run.stderr)
         # A proof of the same goal, written without any comment, prints the pinned statement.
         proof = ('from totum import *\nx = unknown("x", "m")\ny = unknown("y", "m")\n@theorem\ndef positive():\n'
                  "    with given(x > 0, y > 0):\n        return show(x + y > 0)\n")
         self.assertEqual(proof_statement(proof), goal["statement"])
+
+    def test_a_starter_with_no_instance_is_the_old_goal_function_which_totum_does_not_run(self):
+        # totum 0.10 refuses a goal function that no theorem calls, and a theorem that checks nothing. So only a
+        # goal with an instance has a starter that runs; accept() refuses the others.
+        run = run_starter(check(COMMENTED, "physics")["starter"])
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("never called by a theorem", run.stdout + run.stderr)
 
     def test_crlf_lines_are_read_as_lf(self):
         crlf = COMMENTED.replace("\n", "\r\n")
@@ -960,7 +970,6 @@ class KeptComments(unittest.TestCase):
             with self.subTest(name):
                 starter = check(program, "physics")["starter"]
                 self.assertIn(expected, starter)
-                self.assertEqual(run_starter(starter).returncode, 0)
 
     def test_comments_inside_brackets_and_continuation_lines_stay(self):
         program = ('from totum import *\nx = unknown("x", "m")\ny = (\n    x  # first\n    + x  # second\n)\n'
@@ -979,7 +988,6 @@ class KeptComments(unittest.TestCase):
         self.assertIn('x = unknown("x", """m""")\nu = unknown(\n"u",\n"m")\n', starter)
         self.assertIn("# about the theorem\n# more\ndef positive_goal():  # about the goal\n"
                       '  """Two spaces\n  in."""\n  with given(x > 0, u > 0):\n    return show(x + u > 0)\n', starter)
-        self.assertEqual(run_starter(starter).returncode, 0)
 
     def test_letters_outside_ascii_in_comments_stay_where_they_are(self):
         program = ('from totum import *\nx = unknown("x", "m")  # λ=2 mm², Å, naïve\n@theorem\n'
@@ -996,7 +1004,6 @@ class KeptComments(unittest.TestCase):
         self.assertIn('    """y stays below u."""\n    # the start\n    # The empty list in joined([], ...) is where '
                       "your theorems go: prove each step in a theorem\n    # above, then name them there, as in "
                       "joined([step_one, step_two], ...).\n    return joined(", starter)
-        self.assertEqual(run_starter(starter).returncode, 0)
 
     def test_the_published_code_is_the_checked_code(self):
         from formalize import require_same_code
