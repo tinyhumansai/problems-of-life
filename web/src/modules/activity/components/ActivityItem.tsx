@@ -7,7 +7,7 @@ import { fill } from "../lib/fill";
 
 interface ActivityItemProps {
   item: ActivityItemData;
-  sentence?: Described;
+  sentence?: Described | null;
   copy: ActivityCopy;
   locale: Locale;
   now: number;
