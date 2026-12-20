@@ -513,12 +513,14 @@ class FormalizationDraftTest(Isolated):
 
     @needs_totum
     def test_renders_without_sending(self):
-        program = 'x = unknown("x")\n@theorem\ndef positive():\n    return show(x**2 >= 0)\n'
+        program = ('from totum import *\nmech = use("mechanics")\nm = unknown("m", "kg")\nd = unknown("d", "m")\n'
+                   '@theorem(example=[m == quantity("2 kg"), d == quantity("3 m")])\ndef positive():\n'
+                   '    with given(m > 0, d > 0):\n        return show(mech.work(m, d) > 0)\n')
         with mock.patch.object(net, "api_get") as api:
             result = tools.call("draft_formalization", {**self.stage, "program": program})
         api.assert_not_called()
         self.assertEqual(result["theorem"], "positive")
-        self.assertIn("return sorry", result["starter"])
+        self.assertIn('with stated("Prove the formal goal.")', result["starter"])
         self.assertEqual(result["payload"]["program"], program)
         self.assertTrue(result["page"].endswith("/problems/proposed/c-0123456789ab"))
         self.assertIn("submit_formalization", result["next"])
