@@ -75,7 +75,7 @@ LIBRARY = {
     "photon_scattering": {"depth"},
     "physical_qubits": {"turning_rate", "pulse_time"},
     # Chemistry and nuclei
-    "kinetics": {"half_life_second_order", "left_second_order"},
+    "kinetics": {"half_life_second_order", "left_second_order", "rate"},
     "thermodynamics": {"gibbs_change"},
     "heat_and_pressure": {"helmholtz_change"},
     "electrochemistry": {"cell_gibbs_change"},
@@ -823,7 +823,6 @@ def accept(program, topic):
     the library. A goal that totum could not run on one exact case, or that calls no law, says nothing a number
     could not (team#274)."""
     result = check(program, topic)
-    root = ast.parse(read(program))
     calls = parse(program)[-1]
     for call in calls:
         word = call.func.id
