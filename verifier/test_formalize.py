@@ -866,11 +866,16 @@ class FormalizeIntegral(unittest.TestCase):
     def test_a_division_or_a_root_of_the_parameter_needs_an_assumption_on_it(self):
         # docs/formalizations.md says which assumption: one on the parameter, not only on the fixed names.
         from totum.errors import ChemError
-        for call, given, refusal in (("integral(b / u, [(u, 1)], by=u, start=1, end=2)", "u > 0, b > 0", "division by u"),
-                                     ("integral(sqrt(u), [(u, 1)], by=u, start=1, end=b)", "u > 0, b > 1", "u >= 0")):
+        cases = (
+            ("integral(b / u, [(u, 1)], by=u, start=1, end=2)", "u > 0, b > 0", "division by u",
+             "integral(-(1 / (u))**2 * b du from 1 to 2)"),
+            ("integral(sqrt(u), [(u, 1)], by=u, start=1, end=b)", "u > 0, b > 1", "u >= 0",
+             "integral((1/2) * (1 / (sqrt(u))) du from 1 to b)"),
+        )
+        for call, given, refusal, rendered in cases:
             with self.subTest(call=call):
                 opened = self.HEAD + theorem("g", f"show({call} >= 0)", given)
-                self.assertIn("integral(", check(opened, "physics")["statement"])
+                self.assertIn(f"so: {rendered} >= 0", check(opened, "physics")["statement"])
                 only_b = self.HEAD + theorem("g", f"show({call} >= 0)", given.replace("u > 0, ", ""))
                 with self.assertRaisesRegex(ChemError, refusal):
                     check(only_b, "physics")

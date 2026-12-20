@@ -202,3 +202,9 @@ the theorem until it is proved (totum's ADR 67). Released by pushing the tag `cl
 The pinned goal sorts integrals by their displayed fields before antiderivative metadata.
 A regression test changes one antiderivative by a constant and checks that the two statements
 match. The formalization guide now describes the interval checks for roots and division.
+
+## 2026-12-20 — Matching integral terms in open goals
+
+The pinned goal combines terms that use the same displayed integral. Swapping antiderivative
+constants now produces the same statement. The division and root tests pin the integrand,
+parameter and bounds at the totum 0.8.0 release.

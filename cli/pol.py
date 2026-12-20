@@ -196,11 +196,19 @@ def canonical_goal(certificates, name, raw):
                    or len(name) > 40 for name in names)):
         return None
 
-    def terms_key(poly):
-        return tuple(sorted((tuple(sorted((key(n), p) for n, p in term)), value) for term, value in poly.items()))
+    def remap_formula(poly, atom_key):
+        mapped = {}
+        for term, value in poly.items():
+            powers = {}
+            for n, power in term:
+                atom = atom_key(n)
+                powers[atom] = powers.get(atom, 0) + power
+            monomial = tuple(sorted(powers.items()))
+            mapped[monomial] = mapped.get(monomial, 0) + value
+        return {term: value for term, value in mapped.items() if value}
 
-    def ends_key(ends):
-        return tuple(sorted((key(n), terms_key(poly)) for n, poly in ends.items()))
+    def terms_key(poly):
+        return tuple(sorted(remap_formula(poly, key).items()))
 
     @lru_cache(maxsize=None)
     def key(index):
@@ -213,11 +221,9 @@ def canonical_goal(certificates, name, raw):
         # Integrals by parts, windows and the size of a wave print or behave otherwise, and stay refused.
         if (atom.kind == "integral" and atom.by is not None and atom.against is None and not atom.wave
                 and not atom.opaque):
-            # Order by the printed fields first so a different antiderivative cannot reorder distinct integrals.
+            # The printer uses these fields. Antiderivatives that differ by a constant give the same integral.
             return (atom.kind, key(atom.by), terms_key(atom.of),
-                    terms_key(atom.at_from.get(atom.by, {})), terms_key(atom.at_to.get(atom.by, {})),
-                    terms_key(atom.value), terms_key(atom.antiderivative), ends_key(atom.rates),
-                    ends_key(atom.at_from), ends_key(atom.at_to), atom.between)
+                    terms_key(atom.at_from.get(atom.by, {})), terms_key(atom.at_to.get(atom.by, {})))
         raise ValueError("unsupported goal atom")
 
     # A certificate also has the atoms that only its proofs use, such as e to a power. They are in no words, so
@@ -244,13 +250,23 @@ def canonical_goal(certificates, name, raw):
                     polys += found.values()
             waiting.extend(n for poly in polys for term in poly for n, _ in term)
     try:
-        order = sorted(used, key=key)
+        sorted_atoms = sorted(used, key=key)
     except (ValueError, RecursionError):
         return None
-    by = {old: new for new, old in enumerate(order)}
+    order = []
+    by = {}
+    integral_indices = {}
+    for index in sorted_atoms:
+        if atoms[index].kind == "integral":
+            canonical_index = integral_indices.setdefault(key(index), len(order))
+        else:
+            canonical_index = len(order)
+        by[index] = canonical_index
+        if canonical_index == len(order):
+            order.append(index)
 
     def formula(poly):
-        return {tuple(sorted((by[n], p) for n, p in term)): value for term, value in poly.items()}
+        return remap_formula(poly, by.__getitem__)
 
     def claims(values):
         return [(op, formula(poly)) for op, poly in values]
