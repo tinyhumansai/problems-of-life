@@ -1595,6 +1595,26 @@ def goal():
         self.assertIn("integral(1 du from 0 to b) + 2 * integral(1 du from a to a + b)", statement)
         self.assertEqual(statement, self.render(self.prove(shifted)))
 
+    def test_tied_integrals_merge_when_antiderivatives_are_swapped(self) -> None:
+        program = """from totum import *
+b = unknown("b")
+u = unknown("u")
+@theorem
+def goal():
+    with given(b > 0):
+        first = integral(u, [(u, 1)], by=u, start=0, end=b)
+        second = integral(u + 1, [(u, 1)], by=u, start=0, end=b)
+        return show(first + 2 * second > 0)
+"""
+        swapped = program.replace("first = integral(u,", "first = integral(u + 1,")
+        swapped = swapped.replace("second = integral(u + 1,", "second = integral(u,")
+        statement = self.render(self.prove(program))
+        self.assertEqual(statement, self.render(self.prove(swapped)))
+        self.assertIn("so: 3 * integral(1 du from 0 to b) > 0", statement)
+
+        product = program.replace("first + 2 * second", "first * second")
+        self.assertIn("so: integral(1 du from 0 to b)**2 > 0", self.render(self.prove(product)))
+
     def test_an_integral_of_a_wave_is_not_printed(self) -> None:
         wave = """from totum import *
 t = unknown("t")
