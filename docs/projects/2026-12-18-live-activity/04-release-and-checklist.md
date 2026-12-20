@@ -53,36 +53,47 @@ If a check fails, fix the cause. Do not skip, disable or loosen a test or a lint
 Open every PR as a **draft**, then stop and tell the person. **Never push to `main`, never merge, never deploy**
 (both repos' rules: "Push or merge without a person saying so" is under Never). Never commit `.env`.
 
-| # | Repo | Branch | Title |
-|---|---|---|---|
-| 1 | pol-golang-backend | `feat/activity-feed` | `feat(api): public activity feed (GET /api/activity, GraphQL activity)` |
-| 2 | problems-of-life | `feat/activity-strip` | `feat(site): live activity strip under the header` |
-| 3 | pol-golang-backend | `chore/bump-site-activity` | `chore: bump problems-of-life for the Activity query` |
-| 4+ | problems-of-life | `feat/site-alive-wave-1`, `-2` | one per wave (`03`) |
-
-PR bodies: what changed, why, how it was checked (the commands above and their result), screenshots at
-390/768/1440px for site PRs, and the privacy rules for PR 1.
+The release table in `notes.md` lists the two backend PRs, the strip, the three site waves, and the gitlink bump.
+PR bodies should say what changed, why, and which checks passed. Include screenshots at 390/768/1440px
+for site PRs and list the feed's privacy rules in backend #82.
 
 ## 4. Release order (a person does each step)
 
-In production the API answers only the GraphQL query ids it was built with: the Docker image copies
-`third_party/problems-of-life/web/src/shared/graphql/generated/persisted-queries.json` (backend `Dockerfile`
-line 14). So the order matters:
+The API image reads its persisted GraphQL IDs from
+`third_party/problems-of-life/web/src/shared/graphql/generated/persisted-queries.json`.
+Release the strip and waves 1–3 together so each site's queries and fields are available when it goes live.
 
-1. **Merge PR 1 and deploy the API.** Check: `curl -s https://api.problemsoflife.xyz/api/activity | jq '.items[0]'`
-   shows an item, and the response has `cache-control: public, max-age=10`.
-2. **Merge PR 2** (the site with the `Activity` query). Do not deploy the site yet.
-3. **PR 3**: in the backend, move the `third_party/problems-of-life` gitlink to PR 2's merge commit
-   (`cd third_party/problems-of-life && git fetch && git checkout <sha> && cd ../.. && git add third_party/problems-of-life`).
-   Merge it and deploy the API again. Now the API knows the `Activity` id.
-4. **Deploy the site** (`deploy-site` workflow).
-5. Check on the live site: the strip shows on `/`, not on `/login`; the Network panel shows
-   `GET /api/graphql?id=<activity id>` every 15 s with a 200, and `cf-cache-status: HIT` on most of them.
+1. **Hold production site deployments before merging #126.** Confirm that `deploy-site` waits for manual
+   approval in the `production` environment. If it does not, have a maintainer set up the hold before merging.
+   Let any run that already passed the gate finish before starting. Keep the hold through step 5.
+2. **Merge backend #82, then #85.** Retarget #85 to backend `main` after #82 lands and make sure it contains
+   #82's changes. These supply the feed, waiting count, rank change and profile activity fields.
+3. **Merge site #126, #128, #129 and #130 in that order.** After each parent lands, retarget the next PR to
+   `main` and check that its diff contains only that wave's changes. Record the final merged site SHA.
+   Keep each push-triggered production run on hold.
+4. **Advance the backend gitlink to the final site SHA.** Open and merge the backend gitlink PR on top of
+   #82 and #85, then rebuild and deploy that API image. Keep any persisted IDs used by the currently
+   served site available through the switch. If the new manifest removed or replaced one of those IDs,
+   include the old query alongside its replacement in the API for the transition.
+5. **Verify production API compatibility before approving the site run.** Check that `GET /api/activity`
+   returns the feed with `Cache-Control: public, max-age=10`. Diff the live and target site manifests.
+   Send the persisted GET requests for the new or changed IDs using valid variables, including `Activity`,
+   `HomeStats`, and the wave queries for the leaderboard and profile. Require the expected fields and no
+   GraphQL errors, even for HTTP 200. Verify that superseded IDs still in use by the live site work too.
+6. **Deploy the site at the verified SHA.** Cancel held runs for intermediate site commits so they cannot
+   deploy afterward, then approve the run for the verified SHA. On the live site, check the strip on `/`,
+   its absence on `/login`, and the home, queue, leaderboard and profile views. In the Network panel, check
+   that the activity poll uses the persisted ID and that repeat requests can hit the CDN cache.
 
-If the site went out before step 3, nothing breaks: the API refuses the unknown id, the strip gets an error
-before any data and renders nothing (`02`, 8.1). Finish step 3 and it appears.
+### Rollback
 
-Rollback: revert PR 2 and deploy the site; the API field can stay.
+For a production rollback, hold or cancel queued site deployments and roll the site back to the previous
+known-good image. Keep the API fields and IDs that image uses available and verify its persisted requests
+and affected pages. Roll back the API only if the site version now serving can use that API image.
+
+If reverting on `main`, revert merged site changes in reverse dependency order, from #130 through #129
+and #128 before reverting #126. Hold the automatic deploys until the final rollback SHA is ready.
+Verify its persisted IDs on the API and deploy that SHA. The backend fields can stay.
 
 ## 5. Acceptance list (tick every line before calling it done)
 
@@ -110,11 +121,12 @@ Site
 - [ ] reduced motion: no scrolling; one item at a time every 6 s; pausable
 - [ ] the hidden copy is `aria-hidden` with untabbable links; no `aria-live`
 - [ ] words: "proved", "first proof", "200+"; no "solved", no exclamation marks; all strings in `en.json`
-- [ ] polls every 15 s while the tab is visible, not while hidden
+- [ ] one Activity poll every 15 s while the tab is visible, shared by the strip and home list
 - [ ] 503 or a first error renders nothing; a later error keeps the last items
 - [ ] no horizontal overflow at 390, 768, 1440px; dark and light themes readable
 - [ ] `tsc`, `eslint`, `npm run check`, `npm test`, `npm run build` pass
 - [ ] a dated entry in `notes.md`
+- [ ] production API serves the verified site's persisted IDs before its held deployment is approved
 
 ## 6. Handing this to an implementing model
 
@@ -127,4 +139,4 @@ Give it one document at a time, in this order, with this prompt:
 > deploy. Stop after opening a draft PR and list: what you built, the check commands and their output, and
 > anything you could not do.
 
-Order: `01` (backend), then `02` (site), then the release steps in §4 (a person), then `03` wave by wave.
+Implementation order is `01`, `02`, then `03` wave by wave. A person follows §4 for production release.

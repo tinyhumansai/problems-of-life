@@ -102,12 +102,16 @@ a separate activity page (the `/queue` page is the full list), and personal feed
   | 4 | problems-of-life #128 (on #126) | `feat/site-alive-wave-1` | Home "Latest", live numbers, ticking times |
   | 5 | problems-of-life #129 (on #128) | `feat/site-alive-wave-2` | New and changed rows marked: answers, queue, leaderboard; "New this week" |
   | 6 | problems-of-life #130 (on #129) | `feat/site-alive-wave-3` | Queue count in the strip, rank moves, profile activity grid |
-  | 7 | after 3 to 6 merge | — | Bump `third_party/problems-of-life` in the backend |
+  | 7 | backend gitlink PR | — | Pin the final site SHA, then deploy and verify the API |
+  | 8 | deploy-site | — | Approve the held run for the verified site SHA |
   | — | this PR, #127 | `docs/live-activity-plan` | These docs |
 
-  - Each backend PR is deployed before the site PRs that read its fields (`04` §4).
+  - Hold site production deployments before #126 merges. Deploy and verify the API with both backend PRs
+    and the final site manifest before approving the site run (`04` §4).
   - 3.2 (rank moves) was "decide before building". It is built in its smallest form so it can be judged
     working: a snapshot from the first leaderboard read of each UTC day, top 1,000 ranks, kept 8 days
     (`leaderboard_snapshots`). Dropping it means dropping that part of #85 and the arrow in #130.
   - 2.5 did not need the backend: the problems table rows already carry `createdAt`.
   - `demo/live-activity-all` in both repos holds everything merged, for a look end to end. It is not for merging.
+
+- 2026-12-20: PR #127 review clarified the production hold, persisted-query verification and rollback for all three waves.
