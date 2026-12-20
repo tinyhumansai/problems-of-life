@@ -52,12 +52,12 @@ A law holds only inside its range. totum's water-wave laws, for one, refuse wave
    and `test.yml` checks the two agree):
    `totum --no-sorry --proofs proofs.json reference.totum.py`
 2. Pin the statement: `python -m totum.certificates proofs.json | tail -n +3 > statement.txt`
-3. Replace the proof with `sorry(...)` for the program. Run totum on it: it must come back unfinished,
-   resting only on that `sorry`. Since totum 0.6.0 (its ADR 67) a theorem that reads an unknown, or
-   `given`, `show` and the other words that prove, and shows nothing is refused, `sorry` or not. So keep
-   the goal as code in a function the theorem does not call (`def <theorem>_goal():` with the `given`
-   and the `show`), and let the theorem hold only `return sorry(...)`, as `verifier/formalize.py`
-   writes its starters. **Never publish the reference proof.**
+3. Make the open goal. Give the theorem one exact instance, `@theorem(example=[x == quantity("2 m")])`, and put the
+   goal in `with stated("Prove the formal goal."):` in place of the proof. Run totum on it: it must come back
+   unfinished, resting only on that gap, with the instance checked. Totum 0.10 refuses a theorem that checks nothing
+   and a goal function that no theorem calls, so this is the form `verifier/formalize.py` writes for a `show` goal.
+   A motion goal has no such form yet: its starter is a goal function and a `sorry`, which totum does not run.
+   **Never publish the reference proof.**
 4. Check the copy against `docs/brand/2026-12-11-approved-claims.md`.
 5. Propose it: `pol propose --title TITLE --body-file proposal.md`, with the claim, the program and
    the statement exactly as pinned in the text. Follow it with `pol proposals <c-id>` or at

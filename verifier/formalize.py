@@ -66,7 +66,8 @@ LIBRARY = {
     "conduction": {"conductivity", "drift_speed", "hall_coefficient", "hall_resistance", "hall_voltage"},
     "electromagnetism": {"light_pressure"},
     "magnetic_moments": {"level_energy", "push", "resonance", "turning_round"},
-    "noise": {"signal_to_noise", "thermal_noise"},
+    # signal_to_noise left in totum 0.10 as a square root of a formula, which has no exact value to render.
+    "noise": {"thermal_noise"},
     # Light and quantum
     "light": {"matter_wavelength", "photon_energy", "photon_momentum", "threshold"},
     "matter_waves": {"wavelength"},

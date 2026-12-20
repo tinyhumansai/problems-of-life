@@ -12,9 +12,36 @@ quantity, use `show(change(quantity, rates) == 0)`.
 
 ## Goal file
 
-Begin with `from totum import *`. Use named assignments and one `@theorem` with no arguments.
+Begin with `from totum import *`. Use named assignments and one `@theorem`, which takes `example=[...]` and nothing else.
 Supply assumptions explicitly with `with given(...)`. Within the theorem you can name formulas
 and rates before returning the goal directly.
+
+## What the checker requires
+
+Two rules apply to every goal (totum#274). A draft that breaks one is invalid, and the message says which.
+
+1. **It checks an instance.** A `show` goal gives one exact case, `@theorem(example=[x == quantity("2 m")])`,
+   with a value for each unknown and its unit. The checker runs totum's own check on it: the case has to meet
+   every assumption in `given`, and the goal has to hold there. A goal that is false at its case is refused with
+   the counterexample, and so is a case that no assumption allows. One case is a screen that catches a false
+   goal. It does not prove the goal for every value. A `lasts`, `happens`, `joined` or `tells` goal gives its
+   own `example=[...]`, a start that meets the assumptions, as before; `reaches` has its starting box.
+   Totum 0.10 cannot run a motion on an instance of an open goal, so for these the example is the start and not
+   a check of the conclusion.
+2. **It builds on the library.** The goal calls at least one function of a library program loaded with
+   `use("...")` (the list is below). Formulas and rates written inline say nothing about a law, so the
+   checker refuses them and names laws for the topic: `kinetics.rate` for chemistry, `mechanics.kinetic_energy`
+   for physics, `orbits.orbit_speed` for astronomy, `light.photon_energy` for quantum. Constructs are not
+   counted: `unknown` and `show` alone do not satisfy it.
+
+The checker returns `instance` (what checked the instance, for each goal) and `library` (the functions called),
+and the answers API refuses a draft that has none of either.
+
+The starter of a goal with an instance is your file with its return in `with stated("Prove the formal goal."):`,
+and totum runs it: it says that the goal is still to be shown and checks the instance. To answer, take away the
+`with stated` and let `show` have its proof. The starter of a motion goal is still a goal function and a theorem
+that returns `sorry`, which totum 0.10 does not run: it refuses a goal function that no theorem calls, and a
+theorem that checks no claim.
 
 Comment the file. A docstring at the top (the question, the model, the units, what the goal covers), a comment
 on each quantity and each assumption, and a docstring on the theorem are expected, and
@@ -47,7 +74,7 @@ concluded does not count: `so`, the `always` of `joined` and the goal of `happen
 To say where a motion starts, use `joined`, below. `reaches` always refuses such a `given`.
 
 The automatic checker supports real `unknown(name, unit)` values, exact arithmetic, `abs`, `sqrt`,
-`change`, and the goal forms below. It supports selected symbolic functions from 45 library programs:
+`change`, and the goal forms below. It supports selected symbolic functions from 45 library programs (those with a decimal inside, such as Coulomb's constant, are left out):
 motion and gravity (`interacting_bodies`, `mechanics`, `guided_motion`, `rubbing`, `orbits`, `tides`,
 `spacetime`, `curved_spacetime`, `distances`, `expansion`, `blast_waves`), fluids, gases and heat
 (`fluids`, `gases`, `waves`, `surfaces`, `heat_flow`, `convection`, `diffusion`,
@@ -94,8 +121,8 @@ sign, so prefer one where the roots allow it.
 | Start and conclusion | `joined([], rates, start=[...], always=[...], throughout=[...], example=[...])` |
 | One method for every start | `tells(rates, start=[...], endings=[ending("...", says(...)), ...], example=[...])` |
 
-The open-goal format uses explicit `given` assumptions instead of the `above` shorthand. Totum's own
-docstring shows `unknown("m", "kg", above=0)`, but `unknown` takes its name and unit only, so a keyword
+The open-goal format uses explicit `given` assumptions instead of the `above`, `below`, `between` and `whole`
+shorthands of `unknown`. They are in totum 0.10, but the goal checker takes the name and unit only, so a keyword
 there is refused with "Use positional arguments for formulas and library calls." Put the bound in
 `given` instead: `with given(m > 0, ...)`.
 
