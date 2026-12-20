@@ -1143,13 +1143,11 @@ def countdown_fails(example, premises, claim):
     try:
         return not meets(example, [*premises, claim])
     except Invalid:
-        # The premises already accepted the example, so this condition needs another number.
-        # Use the values that Totum read, with the last assignment winning if a name repeats.
-        values = {}
-        for assignment in example:
-            coefficients, constant = prover._linear_parts(assignment)
-            (name, coefficient), = coefficients.items()
-            values[name] = prover._formula(-constant / coefficient)
+        # This condition needs another number. Read the exact case that met the premises.
+        case = prover._case_for_example(example, premises)
+        if case is None:
+            return False
+        values = {name: prover._formula(value) for name, value in case.items()}
 
     # Ask whether the condition fails for every value of the remaining names. Treat those
     # names as moving so their initial bounds cannot be used for a countdown at a later time.
