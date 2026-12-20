@@ -11,7 +11,7 @@ from pathlib import Path
 
 from totum import certificates
 
-from formalize import TELLS, Invalid, check
+from formalize import TELLS, TOPIC_LAWS, LIBRARY, Invalid, accept, check
 from goal_statement import render_goal
 from batch_judge import check_isolated
 from judge import judge_one
@@ -1414,6 +1414,63 @@ class ProofsWithMoreInThem(unittest.TestCase):
         pinned = check(head + theorem("goal", goal.format("", ""), "c > 0, k > 0"), "physics")["statement"]
         proved = head + lemmas + theorem("goal", goal.format("at_first, lemma", ", using=[exp(k * t) > 0]"), "c > 0, k > 0")
         self.assertEqual(pinned, proof_statement(proved))
+
+
+class InstanceAndLibrary(unittest.TestCase):
+    """A formalization checks an instance and builds on the library (totum#274)."""
+
+    HEAD = 'from totum import *\nmech = use("mechanics")\nm = unknown("m", "kg")\nv = unknown("v", "m/s")\n'
+    CASE = '@theorem(example=[m == quantity("2 kg"), v == quantity("3 m/s")])'
+
+    def program(self, decorator, goal="mech.work(m, v) > 0", given="m > 0, v > 0"):
+        return (self.HEAD + f'{decorator}\ndef grows():\n    """Work is positive."""\n'
+                f"    with given({given}):\n        return show({goal})\n")
+
+    def test_an_instance_that_checks_the_goal_is_accepted_and_the_starter_runs(self):
+        result = accept(self.program(self.CASE), "physics")
+        self.assertEqual(result["library"], ["mechanics.work"])
+        self.assertEqual(result["instance"], ["show: the theorem example meets the assumptions and the goal"])
+        run = run_starter(result["starter"])
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("Prove the formal goal", run.stdout)
+
+    def test_a_goal_with_no_instance_is_refused(self):
+        with self.assertRaisesRegex(Invalid, r"one exact instance, as @theorem\(example="):
+            accept(self.program("@theorem"), "physics")
+
+    def test_an_instance_at_which_the_goal_is_false_is_refused(self):
+        with self.assertRaisesRegex(Invalid, "counterexample to the goal"):
+            accept(self.program(self.CASE, goal="mech.work(m, v) < 0"), "physics")
+
+    def test_an_instance_that_breaks_an_assumption_is_refused(self):
+        broken = '@theorem(example=[m == quantity("-2 kg"), v == quantity("3 m/s")])'
+        with self.assertRaisesRegex(Invalid, "does not meet every assumption in given"):
+            accept(self.program(broken), "physics")
+
+    def test_a_goal_on_inline_formulas_is_refused_with_the_laws_of_its_topic(self):
+        program = ('from totum import *\nx = unknown("x", "m")\n@theorem(example=[x == quantity("2 m")])\n'
+                   "def bigger():\n    with given(x > 0):\n        return show(x * 2 > x)\n")
+        with self.assertRaisesRegex(Invalid, "kinetics.rate, kinetics.half_life_second_order"):
+            accept(program, "chemistry")
+
+    def test_a_motion_with_no_example_start_is_refused(self):
+        program = ('from totum import *\nx = unknown("x", "m")\nv = unknown("v", "m/s")\n'
+                   "@theorem\ndef keeps_going():\n    return joined([], [(x, v), (v, 0)], start=[x == 0, v > 0], "
+                   "always=[v > 0])\n")
+        with self.assertRaisesRegex(Invalid, r"Give joined an example start"):
+            accept(program, "physics")
+
+    def test_every_law_named_in_a_refusal_is_enabled(self):
+        for topic, laws in TOPIC_LAWS.items():
+            for law in laws:
+                with self.subTest(topic=topic, law=law):
+                    program, name = law.split(".")
+                    self.assertIn(name, LIBRARY[program])
+
+    def test_the_theorem_decorator_takes_only_an_example(self):
+        for decorator in ("@theorem(1)", "@theorem(example=[])", "@theorem(example=m)", "@theorem(name=3)"):
+            with self.subTest(decorator), self.assertRaises(Invalid):
+                check(self.program(decorator), "physics")
 
 
 if __name__ == "__main__":
