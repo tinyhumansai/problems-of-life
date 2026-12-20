@@ -52,12 +52,12 @@ A law holds only inside its range. totum's water-wave laws, for one, refuse wave
    and `test.yml` checks the two agree):
    `totum --no-sorry --proofs proofs.json reference.totum.py`
 2. Pin the statement: `python -m totum.certificates proofs.json | tail -n +3 > statement.txt`
-3. Make the open goal. Give the theorem one exact instance, `@theorem(example=[x == quantity("2 m")])`, and put the
-   goal in `with stated("Prove the formal goal."):` in place of the proof. Run totum on it: it must come back
-   unfinished, resting only on that gap, with the instance checked. Totum 0.10 refuses a theorem that checks nothing
-   and a goal function that no theorem calls, so this is the form `verifier/formalize.py` writes for a `show` goal.
-   A motion goal has no such form yet: its starter is a goal function and a `sorry`, which totum does not run.
-   **Never publish the reference proof.**
+3. Prepare the goal for formalization. For `show`, give `@theorem` an exact example such as
+   `@theorem(example=[x == quantity("2 m")])` and return `show(...)` directly. Submit this declarative
+   form to the formalization checker or use it with `draft_formalization`. The checker generates
+   the published starter by wrapping the return in `with stated("Prove the formal goal."):`.
+   Run Totum on that starter to see the checked instance and the open proof step. A motion starter
+   uses a goal function and a `sorry`. **Never publish the reference proof.**
 4. Check the copy against `docs/brand/2026-12-11-approved-claims.md`.
 5. Propose it: `pol propose --title TITLE --body-file proposal.md`, with the claim, the program and
    the statement exactly as pinned in the text. Follow it with `pol proposals <c-id>` or at
