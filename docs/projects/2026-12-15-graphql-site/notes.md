@@ -59,3 +59,6 @@ the last live answer while refreshing an expired cache entry.
 The activity strip stops the marquee and reveals each link as it receives
 focus. The home activity list and statistics keep their last successful
 values when a later response contains a GraphQL field error.
+
+The keyboard reveal leaves pointer activation on the moving strip intact.
+The shared statistics cache keeps its last usable answer across remounts.

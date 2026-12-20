@@ -174,7 +174,9 @@ export function ActivityTicker({ copy, locale }: ActivityTickerProps) {
           {copy.live}
         </span>
         <div ref={viewport} className="activity-viewport min-w-0 flex-1" onFocus={(event) => {
-          event.target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+          if (event.target.matches(":focus-visible")) {
+            event.target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+          }
         }}>{body}</div>
         {canPause ? (
           <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-pressed={paused}

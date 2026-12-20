@@ -106,6 +106,10 @@ describe("the home page's helpers", () => {
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     expect(revisit.container.textContent).toBe("9");
     revisit.unmount();
+
+    const afterError = await render(<Solvers />);
+    expect(afterError.container.textContent).toBe("9");
+    afterError.unmount();
   });
 
   it("give components one request between them, and draw a revisit from the cache at once", async () => {

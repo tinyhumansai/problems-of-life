@@ -217,14 +217,14 @@
   mask-image: linear-gradient(to right, transparent, black 2rem, black calc(100% - 2rem), transparent);
 }
 /* Keep the original links in place and let the viewport reveal them as focus moves. */
-.activity-viewport:focus-within {
+.activity-viewport:has(:focus-visible) {
   overflow: hidden;
   mask-image: none;
 }
-.activity-viewport:focus-within .activity-track {
+.activity-viewport:has(:focus-visible) .activity-track {
   animation: none;
 }
-.activity-viewport:focus-within .activity-track > [aria-hidden] {
+.activity-viewport:has(:focus-visible) .activity-track > [aria-hidden] {
   display: none;
 }
 [dir="rtl"] .activity-track {
