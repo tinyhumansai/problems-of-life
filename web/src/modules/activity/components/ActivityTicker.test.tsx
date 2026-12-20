@@ -209,6 +209,49 @@ describe("ActivityTicker", () => {
     unmount();
   });
 
+  it("resumes scrolling after a feed update removes the focused row", async () => {
+    stubWidths();
+    let items = [item()];
+    vi.stubGlobal("fetch", fakeApi({ "GQL Activity": () => feed(items)["GQL Activity"]() }));
+    const { container, unmount } = await render(<ActivityTicker copy={en.activity} locale="en" />);
+    await settle();
+    await measured();
+    act(() => container.querySelector("a")!.focus());
+    expect(container.querySelector(".activity-track")?.getAttribute("data-paused")).toBe("true");
+
+    items = [item({ id: "replacement" })];
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await settle();
+    await measured();
+    expect(document.activeElement).toBe(document.body);
+    expect(container.querySelector(".activity-track")?.getAttribute("data-paused")).toBeNull();
+    unmount();
+  });
+
+  it("takes new items immediately after an unsupported-only feed", async () => {
+    stubWidths();
+    let items = [item()];
+    vi.stubGlobal("fetch", fakeApi({ "GQL Activity": () => feed(items)["GQL Activity"]() }));
+    const { container, unmount } = await render(<ActivityTicker copy={en.activity} locale="en" />);
+    await settle();
+    await measured();
+    const track = container.querySelector(".activity-track")!;
+    expect(track).not.toBeNull();
+
+    items = [item({ kind: "future-kind" })];
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await settle();
+    act(() => track.dispatchEvent(new Event("animationiteration", { bubbles: true })));
+    expect(strip(container)?.textContent).toContain(en.activity.empty);
+    expect(container.querySelector(".activity-track")).toBeNull();
+
+    items = [item({ subject: { kind: "problem", id: "orbit", title: "Orbit" } })];
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await settle();
+    expect(strip(container)?.textContent).toContain("Orbit");
+    unmount();
+  });
+
   it("remeasures when reduced motion is disabled", async () => {
     stubWidths();
     const media = Object.assign(new EventTarget(), { matches: true });
