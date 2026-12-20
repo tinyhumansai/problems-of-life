@@ -1,9 +1,12 @@
 """Read a declarative Totum goal and render its statement without attempting its proof."""
 
+import annotationlib
 import ast
+import inspect
 import io
 import json
 import operator
+import random
 import re
 import sys
 import tokenize
@@ -38,53 +41,79 @@ LIBRARY = {
     "interacting_bodies": {"body", "gravity", "spring", "energy_of_motion"},
     "mechanics": {"fall_time", "kinetic_energy", "momentum", "work", "rest_energy"},
     "guided_motion": {"atwood_acceleration", "atwood_with_pulley"},
-    "rubbing": {"critical_damping", "damping_rate", "driven_amplitude", "natural_frequency", "quality_factor"},
+    "rubbing": {"critical_damping", "damping_rate", "driven_amplitude", "natural_frequency", "quality_factor", "stopping_distance", "power_taken"},
     "orbits": {"orbit_period", "orbit_speed", "escape_speed", "two_body_period"},
     "tides": {"sea_rise"},
     "spacetime": {"interval"},
     "curved_spacetime": {"bend_of_light", "schwarzschild_radius"},
-    "distances": {"distance_from_parallax"},
+    "distances": {"distance_from_parallax", "without_dust"},
     "expansion": {"redshift"},
     "blast_waves": {"front_pressure", "front_speed"},
+    "least_action": {"falling", "spring", "planet"},
+    "hamiltonian_motion": {"spring", "planet"},
+    "black_hole_paths": {"stretch_at_edge"},
+    "rotating_black_holes": {"orbit_pace"},
+    "galaxies": {"visible_speed"},
     # Fluids, gases, heat
     "fluids": {"pressure_below", "floating_share", "flow_energy", "reynolds", "pressed_force"},
     "gases": {"ideal_gas_volume"},
     "waves": {"liquid_sound_speed"},
     "surfaces": {"curvature", "surface_energy"},
     "heat_flow": {"diffusivity", "rayleigh", "resistance"},
-    "convection": {"cooling_time_constant", "prandtl_number", "reynolds_number", "transfer_coefficient"},
+    "convection": {"cooling_time_constant", "prandtl_number", "reynolds_number", "transfer_coefficient", "rigid_rayleigh_bound", "zuber_flux_to_the_fourth"},
     "diffusion": {"forgetting_time", "mean_square", "spread_rate"},
     "statistical_mechanics": {"mean_square_speed", "peak_wavelength"},
-    "glasses": {"maxwell_strain", "maxwell_time"},
-    "polymers": {"shear_modulus", "youngs_modulus"},
+    "glasses": {"maxwell_strain", "maxwell_time", "column_squash"},
+    "polymers": {"shear_modulus", "youngs_modulus", "pulled_energy", "strand_density"},
+    "opposite_spins": {"molar_volume"},
+    "starlight": {"electrons_at"},
     # Electricity and magnetism
     "electrostatics": {"force", "potential_energy", "force_exact", "potential_energy_exact"},
     "magnetism": {"field_of_wire", "field_in_coil", "force_on_charge", "circle_radius"},
-    "circuits": {"heat_per_time", "power", "stored_energy"},
+    "circuits": {"heat_per_time", "power", "stored_energy", "in_series", "in_parallel"},
     "coils": {"energy_in_coil"},
     "charges_in_fields": {"filter_speed"},
     "conduction": {"conductivity", "drift_speed", "hall_coefficient", "hall_resistance", "hall_voltage"},
     "electromagnetism": {"light_pressure"},
     "magnetic_moments": {"level_energy", "push", "resonance", "turning_round"},
-    "noise": {"signal_to_noise", "thermal_noise"},
+    "noise": {"signal_to_noise", "thermal_noise", "band_of_average"},
+    "flicker_noise": {"relative_noise", "meeting_frequency"},
+    "lined_up_spins": {"strength"},
+    "remembering_magnets": {"wall_energy"},
+    "order_in_three_dimensions": {"temperature_in_couplings"},
+    "alloys": {"critical_temperature"},
     # Light and quantum
     "light": {"matter_wavelength", "photon_energy", "photon_momentum", "threshold"},
     "matter_waves": {"wavelength"},
     "optics": {"reflected_share", "sharpest_angle"},
     "polarization": {"glare_angle_tangent"},
-    "photon_scattering": {"depth"},
+    "photon_scattering": {"depth", "boosted"},
     "physical_qubits": {"turning_rate", "pulse_time"},
+    "cold_atoms": {"circulation_quantum", "recoil_limit"},
+    "decoherence": {"visibility"},
+    "open_systems": {"phase_time"},
+    "fine_structure": {"lande_factor"},
+    "shells": {"capacity"},
+    "shell_model": {"spin_orbit"},
     # Chemistry and nuclei
     "kinetics": {"half_life_second_order", "left_second_order"},
     "thermodynamics": {"gibbs_change"},
     "heat_and_pressure": {"helmholtz_change"},
     "electrochemistry": {"cell_gibbs_change"},
     "solutions": {"absorbance"},
-    "barriers": {"isotope_ceiling", "kinetic_isotope_ceiling"},
+    "barriers": {"isotope_ceiling", "kinetic_isotope_ceiling", "barrier_energy", "joined_mass", "zero_point_energy"},
     "catalysts": {"michaelis_constant", "saturation", "top_speed"},
-    "weak_attractions": {"lennard_jones_energy"},
-    "molecular_spectra": {"reduced_mass"},
+    "weak_attractions": {"lennard_jones_energy", "london_c6"},
+    "molecular_spectra": {"reduced_mass", "well_depth", "morse_dissociation", "shift_in_ppm"},
     "gamma_decay": {"recoil"},
+    "titrations": {"equivalence_volume"},
+    "carbon_acids": {"hammett_miss"},
+    "radical_chains": {"step_heat"},
+    "metal_complexes": {"spin_only_moment"},
+    "beta_spectrum": {"shape"},
+    "strong_force": {"color_pull"},
+    "electroweak": {"height"},
+    "matter": {"particles"},
 }
 
 
@@ -128,6 +157,17 @@ class Invalid(ValueError):
 def require(condition, message):
     if not condition:
         raise Invalid(message)
+
+
+def require_fits(name, law, count):
+    """Refuse a call with too few or too many arguments, and say which ones the law takes."""
+    parts = inspect.signature(law, annotation_format=annotationlib.Format.STRING).parameters.values()
+    if any(one.kind == one.VAR_POSITIONAL for one in parts):
+        return
+    places = [one for one in parts if one.kind in (one.POSITIONAL_ONLY, one.POSITIONAL_OR_KEYWORD)]
+    needed = [one for one in places if one.default is one.empty]
+    said = ", ".join(one.name.rstrip("_") + ("" if one in needed else " (may be left out)") for one in places)
+    require(len(needed) <= count <= len(places), f"{name} takes {said or 'no arguments'}, in that order. It was given {count}.")
 
 
 class Goal:
@@ -229,7 +269,9 @@ class Goal:
         program = string(module.args[0]) if len(module.args) == 1 else ""
         name = node.func.attr
         require(name in LIBRARY.get(program, ()), "That library function is unavailable for open goals.")
-        result = getattr(self.get(node.func.value.id), name)(*(self.read(arg) for arg in node.args))
+        law, values = getattr(self.get(node.func.value.id), name), [self.read(arg) for arg in node.args]
+        require_fits(f"{program}.{name}", law, len(values))
+        result = law(*values)
         construct = f"{program}.{name}"
         self.constructs.add(construct)
         if program == "interacting_bodies" and name in ("gravity", "spring"):
@@ -365,7 +407,7 @@ class Goal:
 
         assumptions = [c for c in given if not prover._mentions(c.of, rates)]
         throughout = claims("throughout")
-        start, conclusion, goal = [], [], []
+        start, conclusion, goal, counted = [], [], [], []
         if kind == "lasts":
             # totum's lasts takes always with no default, so a goal without it cannot run (#80).
             require("always" in args, "Give always in lasts, as always=[] when every condition is in never_falls.")
@@ -386,6 +428,13 @@ class Goal:
             followed = [prover._formula(self.read(args[key])) for key in ("counts_down","by")]
             require(all(value is not None for value in followed), "Give formulas for counts_down and by.")
             goal = self.claims(call.args[:1])
+            # What totum's happens shows for every state where the goal is not met: counts_down is at least
+            # zero, and falls at a rate of at least by. The example is such a state, so both must hold there (#97).
+            counting, rate = followed
+            try:
+                counted = [counting >= 0, -counting.change(rates) - rate >= 0]
+            except ChemError:
+                counted = []  # totum says why when it runs the goal; this check only adds a refusal it can be sure of
         else:
             start, goal = claims("start"), claims("goal")
             require(start and goal and "within" in args, "Give the starting box, arrival goal and search interval.")
@@ -417,7 +466,8 @@ class Goal:
         _, data = witness._motion(table,shown)
         # Only joined says "at that moment too" or "from that moment on": with no goal there is nothing to wait for.
         return table, {**data,"rule":kind,"given":assumptions,"start":start,"always":conclusion,
-                       "throughout":throughout,"goal":goal,**({"at_once":True} if kind == "joined" else {})}
+                       "throughout":throughout,"goal":goal,**({"at_once":True} if kind == "joined" else {}),
+                       **({"counted":counted} if counted else {})}
 
 
 def identity(claim):
@@ -817,6 +867,7 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
                 state = read_example(model, own.elts)
         finally:
             del prover._now.given[before:]
+        counted = data.pop("counted", [])
         start, throughout = list(data.get("start", ())), list(data.get("throughout", ()))
         # The search for a case depends on the order of its claims, so search them in totum's order:
         # lasts asks for throughout, then always and never_falls; joined asks for start, then throughout (#86).
@@ -830,6 +881,13 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
             require(not check_example or meets(state, [*given, *starting, *before_goal]),
                     f"The example of {kind} does not meet the assumptions, start and throughout"
                     + (", or the goal is already met there." if before_goal else "."))
+            # A state where the goal is not met, and counts_down is below zero or falls slower than by, is one
+            # that no proof of happens can get past: the goal is false as stated (#97).
+            require(not check_example or not any(
+                countdown_fails(state, [*given, *starting, *before_goal], claim) for claim in counted),
+                    "At the example of happens, where the goal is not met, counts_down has to be at least zero and "
+                    "fall at a rate of at least by. It does not, so no proof can show this goal. Choose another "
+                    "counts_down and by, or check the example.")
             premises = []
         # The example already met the assumptions. What a motion adds at its start is searched for, with
         # the 5000 tries totum gives it, so a goal is not refused here for luck that totum would have.
@@ -848,6 +906,18 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
                         "No consistent case was found for the assumptions and starting conditions. If there is one, "
                         + (f"name it with {kind}(..., example=[x == 2, ...])." if starting
                            else "name it with given(..., example=[x == 2, ...])."))
+        if kind == "show" and check_example:
+            # totum names a case where a claim of show is false, if a short search finds one. Such a goal is
+            # false as stated, and no answer could ever prove it, so it is refused before it is published.
+            for claim in data["always"]:
+                false = [*data["given"], claim.opposite()]
+                case = prover._a_case(false)
+                if case is None:  # A case without unknowns is empty, and still a case.
+                    case = a_case_near(named, false)
+                require(case is None,
+                        f"The goal is false as stated: '{claim}' fails in a case that meets every assumption. Add the "
+                        "assumption that rules this case out, or correct the claim. The case: "
+                        f"{prover._spoken(case) if case else 'any numbers'}.")
         for field in ("given", "always", "start", "throughout", "goal"):
             data[field] = [table.claim(claim) for claim in data.get(field, ())]
         if "endings" in data:
@@ -876,6 +946,55 @@ def read_assumptions(model, nodes):
         model.measured = False
 
 
+# What a_case_near multiplies a number of the example by.
+NEARBY = tuple(Fraction(number) for number in ("1/4", "1/2", "3/4", "5/4", "2", "4", "0", "-1"))
+
+
+def a_case_near(example, claims, tries=400):
+    """A case of all these claims that is close to the author's example, if this many tries find one.
+
+    totum draws each number on its own, which rarely meets several equalities at once. The example already meets
+    those in given. So move one to three of its numbers, then work another out of each equality that no longer holds.
+    totum judges the case that comes out, exactly, so how it was found does not matter."""
+    names = {name.number: name for name in prover._unknowns_in([claim.of for claim in [*claims, *example]])}
+    if not example or not all(prover._is_ordinary_name(name) for name in names.values()):
+        return None
+    # A number that the example leaves out is in no assumption, so it may start anywhere.
+    start = {x: Fraction(1) for x in names}
+    for claim in example:
+        for x, times, rest in prover._settled([claim], set(names)):
+            if set(claim.of.top) <= {((x, 1),), ()}:
+                start[x] = -prover._at(rest, start) / prover._at(times, start)
+    equalities = []
+    for claim in claims:
+        top = claim.of.top
+        about = {x for monomial in top for x, _ in monomial}
+        if claim.kind == "==" and about <= names.keys():
+            # Each name that the equality has only to the first power: what it is times, and the rest.
+            ways = [(x, {prover.take_out(m, ((x, 1),)): n for m, n in top.items() if x in dict(m)},
+                     {m: n for m, n in top.items() if x not in dict(m)})
+                    for x in sorted(about) if all(dict(m).get(x, 0) <= 1 for m in top)]
+            equalities.append((top, ways))
+    chance = random.Random(0)
+    for _ in range(tries):
+        case = dict(start)
+        held = set(chance.sample(sorted(names), min(len(names), chance.randint(1, 3))))
+        for x in held:
+            case[x] *= chance.choice(NEARBY)
+        for _ in equalities:
+            broken = next((ways for top, ways in equalities if prover._at(top, case)), [])
+            ways = [way for way in broken if way[0] not in held and prover._at(way[1], case)]
+            if not ways:
+                break
+            x, times, rest = chance.choice(ways)
+            case[x] = -prover._at(rest, case) / prover._at(times, case)
+            held.add(x)
+        if (all(prover._in_bounds(names[x], value) for x, value in case.items())
+                and prover._keeps_whole(case) and prover._is_met(claims, case)):
+            return case
+    return None
+
+
 def read_example(model, nodes):
     """The claims of an example. Only there may a number carry its unit, as in quantity("7 m")."""
     if not nodes:
@@ -899,6 +1018,33 @@ def meets(example, claims):
         raise Invalid(f"Fix the example: {error}.") from None
     finally:
         prover._now.given[:] = before
+
+
+def countdown_fails(example, premises, claim):
+    """Whether the example establishes a failed countdown condition."""
+    try:
+        return not meets(example, [*premises, claim])
+    except Invalid:
+        # The premises already accepted the example, so this condition needs another number.
+        # Use the values that Totum read, with the last assignment winning if a name repeats.
+        values = {}
+        for assignment in example:
+            coefficients, constant = prover._linear_parts(assignment)
+            (name, coefficient), = coefficients.items()
+            values[name] = prover._formula(-constant / coefficient)
+
+    # Ask whether the condition fails for every value of the remaining names. Treat those
+    # names as moving so their initial bounds cannot be used for a countdown at a later time.
+    moving = prover._now.moving
+    prover._now.moving |= {name.number for name in prover._unknowns_in([claim.of])} - values.keys()
+    try:
+        remaining = prover._replaced(claim.of, values)
+        opposite = prover.Claim(remaining, claim.kind).opposite()
+        return opposite.proof(quickly=True) is not None
+    except ChemError:
+        return False
+    finally:
+        prover._now.moving = moving
 
 
 def check_astronomy(theorem, data, model, nodes, local, assumptions, call, example=()):
