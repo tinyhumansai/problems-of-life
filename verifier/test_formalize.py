@@ -505,7 +505,7 @@ def both_hold():
                         "magnetism.force_on_charge", "magnetism.field_of_wire", "magnetism.field_in_coil",
                         "electrostatics.force", "electrostatics.potential_energy",
                         "physical_qubits.turning_rate", "physical_qubits.pulse_time", "barriers.isotope_ceiling",
-                        "kinetics.rate"}  # kinetics.rate takes lists: test_a_rate_law_renders_with_its_orders
+                        "kinetics.rate", "fine_structure.lande_factor"}  # Tested separately below.
         import annotationlib
         import inspect
         from formalize import LIBRARY
@@ -536,6 +536,21 @@ def both_hold():
         result = accept(program, "chemistry")
         self.assertIn("kinetics.rate", result["library"])
         self.assertEqual(result["statement"], proof_statement(program))
+
+    def test_lande_factor_takes_exact_angular_momentum(self):
+        program = """from totum import *
+fine = use("fine_structure")
+b = unknown("b")
+@theorem(example=[b == 2])
+def splitting():
+    with given(b > 0):
+        return show(fine.lande_factor(1, exact("0.5"), exact("1.5")) * b > b)
+"""
+        result = accept(program, "quantum")
+        self.assertIn("fine_structure.lande_factor", result["library"])
+        self.assertIn("4/3", result["statement"])
+        with self.assertRaisesRegex(Invalid, "lande_factor exact angular momentum numbers"):
+            check(program.replace('lande_factor(1,', 'lande_factor(b,'), "quantum")
 
     def test_astronomy_goal_can_use_curved_spacetime(self):
         program = """from totum import *

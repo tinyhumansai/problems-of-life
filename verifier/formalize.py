@@ -269,9 +269,12 @@ class Goal:
         name = node.func.attr
         require(name in LIBRARY.get(program, ()), "That library function is unavailable for open goals.")
         law, values = getattr(self.get(node.func.value.id), name), [self.read(arg) for arg in node.args]
-        require_fits(f"{program}.{name}", law, len(values))
-        result = law(*values)
         construct = f"{program}.{name}"
+        require_fits(construct, law, len(values))
+        if construct == "fine_structure.lande_factor":
+            require(all(isinstance(value, (int, Fraction)) for value in values),
+                    "Give fine_structure.lande_factor exact angular momentum numbers.")
+        result = law(*values)
         self.constructs.add(construct)
         if program == "interacting_bodies" and name in ("gravity", "spring"):
             self.forces[id(result)] = construct

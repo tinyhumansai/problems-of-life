@@ -205,3 +205,10 @@ The motion examples now pass the publication checker, and toolkit search include
 pinned programs that lack map entries. The sandbox smoke test uses a library-based goal with an
 exact example. The alcohol worked program uses the reduced Michaelis–Menten fraction because
 loading `catalysts` on Totum 0.10 checks a transitive simulation that exceeds the CPU budget.
+
+## 2026-12-20 — PR 143 judge and maintainer instructions
+
+The formalization checker uses exact angular momentum inputs for the pinned Landé factor law and
+reports a clear error for symbolic inputs. The maintainer steps put the local Totum check before
+proposal submission and use the returned proposal ID for `draft_formalization`. The program
+field describes both forms of the published starter.
