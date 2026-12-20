@@ -804,12 +804,12 @@ class Test5Formalization(unittest.TestCase):
             goal = '''from totum import *
 mech = use("mechanics")
 m = unknown("m", "kg")
-v = unknown("v", "m/s")
+d = unknown("d", "m")
 
-@theorem(example=[m == quantity("2 kg"), v == quantity("3 m/s")])
+@theorem(example=[m == quantity("2 kg"), d == quantity("3 m")])
 def positive():
-    with given(m > 0):
-        return show(mech.kinetic_energy(m, v) >= 0)
+    with given(m > 0, d > 0):
+        return show(mech.work(m, d) > 0)
 '''
             for program, accepted in ((goal, True), ("import pathlib\n" + goal, False)):
                 with self.subTest(accepted=accepted):
