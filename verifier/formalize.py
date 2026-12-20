@@ -507,7 +507,7 @@ def parse(program):
     params = theorem.args
     decorator = theorem.decorator_list[0] if len(theorem.decorator_list) == 1 else None
     target = decorator.func if isinstance(decorator, ast.Call) else decorator
-    require(THEOREM_NAME.fullmatch(theorem.name) and not (params.posonlyargs or params.args or params.kwonlyargs
+    require(THEOREM_NAME.fullmatch(theorem.name) and theorem.name != "stated" and not (params.posonlyargs or params.args or params.kwonlyargs
             or params.vararg or params.kwarg or theorem.returns or theorem.type_params)
             and isinstance(target, ast.Name) and target.id == "theorem",
             "Declare one plain @theorem function with no parameters.")
@@ -551,7 +551,7 @@ def parse(program):
         name = node.targets[0].id
         require(NAME.fullmatch(name) and name not in definitions
                 and name not in {"unknown","exact","use","abs","sqrt","change","given","show","lasts","happens","joined","reaches",
-                                 "tells","ending","says","sorry","theorem","pi","quantity"},
+                                 "tells","ending","says","sorry","stated","theorem","pi","quantity"},
                 "Use distinct, plain variable names that do not shadow Totum constructs.")
         require(all(ref.id in definitions or ref.id in {"unknown","exact","use","abs","sqrt","change","pi","ending","says"}
                     for ref in ast.walk(node.value) if isinstance(ref, ast.Name)),
@@ -631,8 +631,18 @@ def check(program, topic):
     constructs = {*(call.func.id for call in calls), *model.constructs}
     if assumptions:
         constructs.add("given")
+    goal_inputs = [*assumptions]
+    for call in calls:
+        goal_inputs.extend(call.args)
+        goal_inputs.extend(kw.value for kw in call.keywords if kw.arg != "example")
+    library_calls = set()
+    for node in dependencies(goal_inputs, definitions):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+            module = definitions.get(node.func.value.id)
+            if isinstance(module, ast.Call) and isinstance(module.func, ast.Name) and module.func.id == "use":
+                library_calls.add(f"{string(module.args[0])}.{node.func.attr}")
     return {"theorem":theorem,"statement":statement,"starter":starter,"constructs":sorted(constructs),
-            "instance":instances(calls, instance), "library":sorted(c for c in model.constructs if "." in c)}
+            "instance":instances(calls, instance), "library":sorted(library_calls & model.constructs)}
 
 
 def unparsed_starter(theorem, goal, nodes, local, assumptions, example, returned):
@@ -761,10 +771,10 @@ def with_import(program):
     return "from totum import *\n\n" + program
 
 
-def last_return(theorem):
-    """The return that gives the goal, and the lines of the with blocks around it."""
+def return_suite(theorem):
+    """The suite whose final statement returns the goal."""
     last = theorem.body[-1]
-    return last.body[-1] if isinstance(last, ast.With) else last
+    return last.body if isinstance(last, ast.With) else theorem.body
 
 
 def stated_starter(program):
@@ -776,11 +786,17 @@ def stated_starter(program):
     """
     text = own_lines(with_import(program))
     source, theorem = Source(text), ast.parse(text).body[-1]
-    returning = last_return(theorem)
+    suite = return_suite(theorem)
+    returning = suite[-1]
     start, end = source.starts[returning.lineno - 1], source.line_end(returning.end_lineno)
     indent = source.indent(returning.lineno)
-    block = "".join(("    " + line if line.strip() else line) for line in text[start:end].splitlines(True))
-    return (f'{text[:start]}{indent}{STATED_HINT}\n{indent}with stated("Prove the formal goal."):\n{block}'
+    prefix = text[:start]
+    if len(suite) > 1 and suite[-2].end_lineno == returning.lineno:
+        prefix = text[:source.at(suite[-2], end=True)] + "\n"
+    # Only the return's first line sets the suite indentation. Continuation
+    # lines can stay as written, including any whitespace inside a string.
+    block = indent + "    " + text[source.at(returning):end]
+    return (f'{prefix}{indent}{STATED_HINT}\n{indent}with stated("Prove the formal goal."):\n{block}'
             f"{text[end:].rstrip()}\n")
 
 
