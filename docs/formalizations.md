@@ -225,8 +225,11 @@ Its pinned statement keeps the integral, not its value: `so: -integral(u du from
 - Write all three of `by`, `start` and `end` by name. The parameter changes at the rate 1.
 - Start with a polynomial in the parameter and in names that stay fixed along the integral. For roots and
   division, totum needs the order of the ends and checks that the integrand and antiderivative have values
-  throughout the interval. For example, inside `given(b > 0)`, you can write
-  `integral(b / u, [(u, 1)], by=u, start=1, end=2)`. See totum's `docs/specs/integrals.md`.
+  throughout the interval. That takes an assumption on the parameter too: write `given(u > 0, b > 0)`, not only
+  `given(b > 0)`, for `integral(b / u, [(u, 1)], by=u, start=1, end=2)`, and `given(u > 0, b > 1)` for
+  `integral(sqrt(u), [(u, 1)], by=u, start=1, end=b)`. Without it totum refuses with "division by u, which could be
+  zero" or "'u >= 0' does not hold in every case". A root of a number that is not exact, such as `sqrt(2)`, is
+  refused, since nothing can be proved for every case with it. See totum's `docs/specs/integrals.md`.
   The goal checker refuses logarithms, `exp`, wave integrals (`sin`, `cos`) and integrals by parts.
 - An integral may move with a motion, as `b` does in `lasts([(b, 1)], ..., so=[area > 0])`.
 
