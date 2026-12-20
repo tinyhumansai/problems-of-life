@@ -196,3 +196,9 @@ searches `/api/catalog?q=` on the server instead of the top 25 of `/ranked`. New
 The judges pin totum 0.6.0, so `data/totum-pin.json` is regenerated (214 library programs, 71 doc
 pages, `f7e2dec`) and `check_claim` runs `uvx totum==0.6.0`. `draft_problem` says to keep the goal out of
 the theorem until it is proved (totum's ADR 67). Released by pushing the tag `cli-v0.4.1`.
+
+## 2026-12-20 — Definite integral goal rendering
+
+The pinned goal sorts integrals by their displayed fields before antiderivative metadata.
+A regression test changes one antiderivative by a constant and checks that the two statements
+match. The formalization guide now describes the interval checks for roots and division.

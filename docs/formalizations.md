@@ -223,11 +223,11 @@ Its pinned statement keeps the integral, not its value: `so: -integral(u du from
 - You exhibit the antiderivative `F` (here `u**2 / 2`). totum checks that it changes at the integrand and
   gives the integral the value `F(end) - F(start)`. It does not search for one.
 - Write all three of `by`, `start` and `end` by name. The parameter changes at the rate 1.
-- `F` is a polynomial in the parameter and in names that do not change along the integral. totum also
-  takes logs, roots and division in `F`, but only made inside a second `given` that says where the
-  parameter is (totum `docs/specs/integrals.md`), and an open goal has one `given`, so those are refused
-  here. An integral of a wave (`sin`, `cos`), an integral by parts, and `exp` in a goal are not printed
-  yet either, so a goal with one is refused.
+- Start with a polynomial in the parameter and in names that stay fixed along the integral. For roots and
+  division, totum needs the order of the ends and checks that the integrand and antiderivative have values
+  throughout the interval. For example, inside `given(b > 0)`, you can write
+  `integral(b / u, [(u, 1)], by=u, start=1, end=2)`. See totum's `docs/specs/integrals.md`.
+  The goal checker refuses logarithms, `exp`, wave integrals (`sin`, `cos`) and integrals by parts.
 - An integral may move with a motion, as `b` does in `lasts([(b, 1)], ..., so=[area > 0])`.
 
 A claim with several parts states them together, joined with `and`, up to 8:

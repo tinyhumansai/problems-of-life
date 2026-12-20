@@ -213,9 +213,11 @@ def canonical_goal(certificates, name, raw):
         # Integrals by parts, windows and the size of a wave print or behave otherwise, and stay refused.
         if (atom.kind == "integral" and atom.by is not None and atom.against is None and not atom.wave
                 and not atom.opaque):
-            return (atom.kind, key(atom.by), terms_key(atom.of), terms_key(atom.value),
-                    terms_key(atom.antiderivative), ends_key(atom.rates), ends_key(atom.at_from),
-                    ends_key(atom.at_to), atom.between)
+            # Order by the printed fields first so a different antiderivative cannot reorder distinct integrals.
+            return (atom.kind, key(atom.by), terms_key(atom.of),
+                    terms_key(atom.at_from.get(atom.by, {})), terms_key(atom.at_to.get(atom.by, {})),
+                    terms_key(atom.value), terms_key(atom.antiderivative), ends_key(atom.rates),
+                    ends_key(atom.at_from), ends_key(atom.at_to), atom.between)
         raise ValueError("unsupported goal atom")
 
     # A certificate also has the atoms that only its proofs use, such as e to a power. They are in no words, so
