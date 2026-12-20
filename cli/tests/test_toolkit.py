@@ -247,7 +247,8 @@ class WorkedProgramsTest(Isolated):
     def test_a_life_question_comes_with_its_worked_program(self):
         template = tools.call("life_templates", {"query": "alcohol"})["templates"][0]
         self.assertEqual(template["id"], "alcohol-zero-order")
-        self.assertIn('use("catalysts")', template["worked_program"])
+        self.assertEqual(template["worked_program"], catalog.example("alcohol-zero-order"))
+        self.assertIn("share_of_top_speed", template["worked_program"])
 
     def test_find_laws_puts_the_programs_a_life_question_names_first(self):
         found = tools.call("find_laws", {"question": "how long until my blood alcohol is back to zero after two beers"})
@@ -259,7 +260,7 @@ class WorkedProgramsTest(Isolated):
             with self.subTest(problem_id=problem_id):
                 self.assertIn(problem_id, catalog.life_templates())
                 result = sandbox.check(catalog.example(problem_id), problem_id)
-                self.assertEqual(result["verdict"], "passed", result.get("output"))
+                self.assertEqual(result["verdict"], "passed", result)
 
 
 class NotebookTest(Isolated):
