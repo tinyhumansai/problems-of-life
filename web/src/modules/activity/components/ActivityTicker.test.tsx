@@ -235,13 +235,14 @@ describe("ActivityTicker", () => {
     const { container, unmount } = await render(<ActivityTicker copy={en.activity} locale="en" />);
     await settle();
     await measured();
-    const track = container.querySelector(".activity-track")!;
-    expect(track).not.toBeNull();
+    const section = strip(container)!;
+    expect(section.querySelector(".activity-track")).not.toBeNull();
 
     items = [item({ kind: "future-kind" })];
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     await settle();
-    act(() => track.dispatchEvent(new Event("animationiteration", { bubbles: true })));
+    act(() => section.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    act(() => section.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
     expect(strip(container)?.textContent).toContain(en.activity.empty);
     expect(container.querySelector(".activity-track")).toBeNull();
 
