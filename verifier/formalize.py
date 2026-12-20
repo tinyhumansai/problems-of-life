@@ -14,7 +14,7 @@ import unicodedata
 from fractions import Fraction
 from pathlib import Path
 
-from totum import certificates, cos, exact, exp, library, log, pi, prover, quantity, sin, sqrt, witness
+from totum import certificates, cos, exact, exp, library, log, pi, prover, prover_core, quantity, sin, sqrt, witness
 from totum.orbits import _check_goal, _has_a_state, _how_long
 from totum.errors import ChemError
 
@@ -76,7 +76,8 @@ LIBRARY = {
     "conduction": {"conductivity", "drift_speed", "hall_coefficient", "hall_resistance", "hall_voltage"},
     "electromagnetism": {"light_pressure"},
     "magnetic_moments": {"level_energy", "push", "resonance", "turning_round"},
-    "noise": {"signal_to_noise", "thermal_noise", "band_of_average"},
+    # signal_to_noise takes the square root of a formula that Totum 0.10 cannot render exactly.
+    "noise": {"thermal_noise", "band_of_average"},
     "flicker_noise": {"relative_noise", "meeting_frequency"},
     "lined_up_spins": {"strength"},
     "remembering_magnets": {"wall_energy"},
@@ -96,7 +97,7 @@ LIBRARY = {
     "shells": {"capacity"},
     "shell_model": {"spin_orbit"},
     # Chemistry and nuclei
-    "kinetics": {"half_life_second_order", "left_second_order"},
+    "kinetics": {"half_life_second_order", "left_second_order", "rate"},
     "thermodynamics": {"gibbs_change"},
     "heat_and_pressure": {"helmholtz_change"},
     "electrochemistry": {"cell_gibbs_change"},
@@ -223,6 +224,8 @@ class Goal:
         raise Invalid("Use named formulas, exact arithmetic, comparisons and supported Totum calls.")
 
     def call(self, node):
+        if isinstance(node.func, ast.Name) and node.func.id == "integral":
+            return self.integral(node)
         require(not node.keywords, "Use positional arguments for formulas and library calls.")
         if isinstance(node.func, ast.Name):
             name = node.func.id
@@ -268,15 +271,29 @@ class Goal:
         name = node.func.attr
         require(name in LIBRARY.get(program, ()), "That library function is unavailable for open goals.")
         law, values = getattr(self.get(node.func.value.id), name), [self.read(arg) for arg in node.args]
-        require_fits(f"{program}.{name}", law, len(values))
-        result = law(*values)
         construct = f"{program}.{name}"
+        require_fits(construct, law, len(values))
+        if construct == "fine_structure.lande_factor":
+            require(all(isinstance(value, (int, Fraction)) for value in values),
+                    "Give fine_structure.lande_factor exact angular momentum numbers.")
+        result = law(*values)
         self.constructs.add(construct)
         if program == "interacting_bodies" and name in ("gravity", "spring"):
             self.forces[id(result)] = construct
         elif self.perturb == construct:
             return 2 * result
         return result
+
+    def integral(self, node):
+        """totum's definite integral, `integral(F, [(x, 1)], by=x, start=a, end=b)`: F(b) - F(a) by the
+        fundamental theorem, from the antiderivative F that the writer exhibits. totum checks that F has
+        the rate it says, and refuses what its integral does not take (docs/specs/integrals.md there)."""
+        words = [kw.arg for kw in node.keywords]
+        require(len(node.args) == 2 and sorted(words) == ["by", "end", "start"],
+                "Write integral(F, [(x, 1)], by=x, start=a, end=b): the antiderivative, the rate of x, and the ends.")
+        self.constructs.add("integral")
+        ends = {kw.arg: self.read(kw.value) for kw in node.keywords}
+        return prover.integral(self.read(node.args[0]), self.read(node.args[1]), **ends)
 
     def claims(self, nodes):
         values = [self.read(node) for node in nodes]
@@ -394,7 +411,7 @@ class Goal:
 
         assumptions = [c for c in given if not prover._mentions(c.of, rates)]
         throughout = claims("throughout")
-        start, conclusion, goal = [], [], []
+        start, conclusion, goal, counted = [], [], [], []
         if kind == "lasts":
             # totum's lasts takes always with no default, so a goal without it cannot run (#80).
             require("always" in args, "Give always in lasts, as always=[] when every condition is in never_falls.")
@@ -415,6 +432,13 @@ class Goal:
             followed = [prover._formula(self.read(args[key])) for key in ("counts_down","by")]
             require(all(value is not None for value in followed), "Give formulas for counts_down and by.")
             goal = self.claims(call.args[:1])
+            # What totum's happens shows for every state where the goal is not met: counts_down is at least
+            # zero, and falls at a rate of at least by. The example is such a state, so both must hold there (#97).
+            counting, rate = followed
+            try:
+                counted = [counting >= 0, -counting.change(rates) - rate >= 0]
+            except ChemError:
+                counted = []  # totum says why when it runs the goal; this check only adds a refusal it can be sure of
         else:
             start, goal = claims("start"), claims("goal")
             require(start and goal and "within" in args, "Give the starting box, arrival goal and search interval.")
@@ -446,7 +470,8 @@ class Goal:
         _, data = witness._motion(table,shown)
         # Only joined says "at that moment too" or "from that moment on": with no goal there is nothing to wait for.
         return table, {**data,"rule":kind,"given":assumptions,"start":start,"always":conclusion,
-                       "throughout":throughout,"goal":goal,**({"at_once":True} if kind == "joined" else {})}
+                       "throughout":throughout,"goal":goal,**({"at_once":True} if kind == "joined" else {}),
+                       **({"counted":counted} if counted else {})}
 
 
 def identity(claim):
@@ -546,10 +571,22 @@ def parse(program):
     require(nodes and isinstance(nodes[-1], ast.FunctionDef), "Finish with one @theorem.")
     theorem = nodes.pop()
     params = theorem.args
-    require(THEOREM_NAME.fullmatch(theorem.name) and not (params.posonlyargs or params.args or params.kwonlyargs
+    decorator = theorem.decorator_list[0] if len(theorem.decorator_list) == 1 else None
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    require(THEOREM_NAME.fullmatch(theorem.name) and theorem.name != "stated" and not (params.posonlyargs or params.args or params.kwonlyargs
             or params.vararg or params.kwarg or theorem.returns or theorem.type_params)
-            and len(theorem.decorator_list) == 1 and isinstance(theorem.decorator_list[0], ast.Name)
-            and theorem.decorator_list[0].id == "theorem", "Declare one plain @theorem function with no parameters.")
+            and isinstance(target, ast.Name) and target.id == "theorem",
+            "Declare one plain @theorem function with no parameters.")
+    # As in totum 0.10, @theorem(example=[x == 2, ...]) gives one exact instance, which totum checks against the
+    # assumptions and the goal even while the goal is unproved.
+    instance = []
+    if isinstance(decorator, ast.Call):
+        require(not decorator.args and len(decorator.keywords) == 1 and decorator.keywords[0].arg == "example",
+                "Give @theorem only example=[...], as @theorem(example=[x == 2, y == 1]).")
+        listed = decorator.keywords[0].value
+        require(isinstance(listed, (ast.List, ast.Tuple)) and listed.elts,
+                "Give the theorem example as a list such as @theorem(example=[x == 2, y == 1]).")
+        instance = listed.elts
     definitions = {}
     body = theorem.body[:]
     if body and is_docstring(body[0]):
@@ -579,10 +616,10 @@ def parse(program):
                 "a docstring at the top of the file and one at the start of the theorem.")
         name = node.targets[0].id
         require(NAME.fullmatch(name) and name not in definitions
-                and name not in {"unknown","exact","use","abs","sqrt","change","given","show","lasts","happens","joined","reaches",
-                                 "tells","ending","says","sorry","theorem","pi","quantity"},
+                and name not in {"unknown","exact","use","abs","sqrt","change","integral","given","show","lasts","happens","joined","reaches",
+                                 "tells","ending","says","sorry","stated","theorem","pi","quantity"},
                 "Use distinct, plain variable names that do not shadow Totum constructs.")
-        require(all(ref.id in definitions or ref.id in {"unknown","exact","use","abs","sqrt","change","pi","ending","says"}
+        require(all(ref.id in definitions or ref.id in {"unknown","exact","use","abs","sqrt","change","integral","pi","ending","says"}
                     for ref in ast.walk(node.value) if isinstance(ref, ast.Name)),
                 "Define each formula before it is used.")
         definitions[name] = node.value
@@ -593,7 +630,7 @@ def parse(program):
     calls = returned.values if isinstance(returned, ast.BoolOp) and isinstance(returned.op, ast.And) else [returned]
     require(all(isinstance(c, ast.Call) for c in calls), "Return the formal goal directly from the theorem.")
     require(len(calls) <= MAX_GOALS, f"State at most {MAX_GOALS} goals.")
-    return theorem.name, nodes, local, definitions, assumptions, example, returned, calls
+    return theorem.name, nodes, local, definitions, assumptions, example, instance, returned, calls
 
 
 def dependencies(nodes, definitions):
@@ -620,15 +657,15 @@ def uses_library(node, definitions, program, functions):
 
 def check(program, topic):
     program = read(program)
-    theorem, nodes, local, definitions, assumptions, example, returned, calls = parse(program)
+    theorem, nodes, local, definitions, assumptions, example, instance, returned, calls = parse(program)
     require_readable_strings(program)
     require(all(isinstance(call.func, ast.Name) and call.func.id in ("show","lasts","happens","joined","reaches","tells")
                 for call in calls), "State the goal with show, lasts, happens, joined, reaches or tells.")
-    needed = {ref.id for ref in dependencies([*assumptions, *example, *calls], definitions)
+    needed = {ref.id for ref in dependencies([*assumptions, *example, *instance, *calls], definitions)
               if isinstance(ref, ast.Name) and ref.id in definitions}
     require(needed == definitions.keys(), "Remove unused model definitions.")
     model = Goal(definitions)
-    parts = evaluate(model, nodes, local, assumptions, calls, example)
+    parts = evaluate(model, nodes, local, assumptions, calls, example, instance=instance)
     statements = [canonical_goal(theorem, data) for data in parts]
     require(all(s is not None for s in statements), "Use supported exact formulas in the open goal.")
     require(len(set(statements)) == len(statements), "State each goal once.")
@@ -649,16 +686,29 @@ def check(program, topic):
                       if any(call.func.id == word for call in calls))
     # The starter is the author's own text, so the comments stay. What is published must be what was checked:
     # its code has to be the code of the old, rebuilt-from-the-tree starter, whatever the text around it.
-    starter = kept_starter(program, goal, comment)
+    runnable = bool(instance) and all(call.func.id == "show" for call in calls)
+    starter = stated_starter(program) if runnable else kept_starter(program, goal, comment)
     require(len(starter.encode()) <= MAX_STARTER_BYTES,
             f"The published goal would be over {MAX_STARTER_BYTES // 1024} KiB: shorten the comments, or write a body "
             "that shares a line with its colon on lines of its own, with less indent.")
-    require_same_code(starter, unparsed_starter(theorem, goal, nodes, local, assumptions, example, returned))
+    require_same_code(starter, stated_reference(program) if runnable
+                      else unparsed_starter(theorem, goal, nodes, local, assumptions, example, returned))
     require_no_encoding(starter)
     constructs = {*(call.func.id for call in calls), *model.constructs}
     if assumptions:
         constructs.add("given")
-    return {"theorem":theorem,"statement":statement,"starter":starter,"constructs":sorted(constructs)}
+    goal_inputs = [*assumptions]
+    for call in calls:
+        goal_inputs.extend(call.args)
+        goal_inputs.extend(kw.value for kw in call.keywords if kw.arg != "example")
+    library_calls = set()
+    for node in dependencies(goal_inputs, definitions):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+            module = definitions.get(node.func.value.id)
+            if isinstance(module, ast.Call) and isinstance(module.func, ast.Name) and module.func.id == "use":
+                library_calls.add(f"{string(module.args[0])}.{node.func.attr}")
+    return {"theorem":theorem,"statement":statement,"starter":starter,"constructs":sorted(constructs),
+            "instance":instances(calls, instance), "library":sorted(library_calls & model.constructs)}
 
 
 def unparsed_starter(theorem, goal, nodes, local, assumptions, example, returned):
@@ -777,6 +827,102 @@ TELLS_COMMENT = ("# The goal has the answers, and no method. Give your own in me
                  "# and by if it goes on. Prove what each answer says in theorems above, and name them in because.\n")
 
 
+STATED_HINT = "# Prove it: take away this with stated(...), and let show(...) have its proof (using=[...] if it needs help)."
+
+
+def with_import(program):
+    """The program with totum's import first, as every starter has it."""
+    if any(isinstance(n, ast.ImportFrom) for n in ast.parse(program).body[:2]):
+        return program
+    return "from totum import *\n\n" + program
+
+
+def return_suite(theorem):
+    """The suite whose final statement returns the goal."""
+    last = theorem.body[-1]
+    return last.body if isinstance(last, ast.With) else theorem.body
+
+
+def stated_starter(program):
+    """The starter of a goal that has an instance: the author's own text, with its return stated and not proved.
+
+    Totum runs it. The instance in @theorem(example=[...]) is checked against the assumptions and the goal, and the
+    goal is a gap, as with sorry, that the solver takes away by proving it. Since totum 0.10 a theorem that shows
+    nothing or checks no instance fails, so a starter with no instance would not run.
+    """
+    text = own_lines(with_import(program))
+    source, theorem = Source(text), ast.parse(text).body[-1]
+    suite = return_suite(theorem)
+    returning = suite[-1]
+    start, end = source.starts[returning.lineno - 1], source.line_end(returning.end_lineno)
+    indent = source.indent(suite[0].lineno)
+    prefix = text[:start]
+    if len(suite) > 1 and suite[-2].end_lineno == returning.lineno:
+        prefix = text[:source.at(suite[-2], end=True)] + "\n"
+    # Only the return's first line sets the suite indentation. Continuation
+    # lines can stay as written, including any whitespace inside a string.
+    block = indent + "    " + text[source.at(returning):end]
+    return (f'{prefix}{indent}{STATED_HINT}\n{indent}with stated("Prove the formal goal."):\n{block}'
+            f"{text[end:].rstrip()}\n")
+
+
+def stated_reference(program):
+    """The code that stated_starter has to hold, made from the syntax tree: the program with its return stated."""
+    tree = ast.parse(with_import(program))
+    theorem = tree.body[-1]
+    owner = theorem.body[-1] if isinstance(theorem.body[-1], ast.With) else theorem
+    stated = ast.With(items=[ast.withitem(context_expr=ast.Call(func=ast.Name("stated", ast.Load()),
+                                                                 args=[ast.Constant("Prove the formal goal.")], keywords=[]))],
+                      body=[owner.body[-1]])
+    owner.body[-1] = stated
+    return ast.unparse(ast.fix_missing_locations(tree))
+
+
+def instances(calls, instance):
+    """What checks an instance in each goal: show has the theorem's exact case; a motion has the start it names."""
+    found = []
+    for call in calls:
+        word = call.func.id
+        if word == "show" and instance:
+            found.append("show: the theorem example meets the assumptions and the goal")
+        elif word == "reaches":
+            found.append("reaches: the starting box and the path from it")
+        elif any(kw.arg == "example" for kw in call.keywords):
+            found.append(f"{word}: the example start meets the assumptions, the start and throughout")
+    return found
+
+
+TOPIC_LAWS = {
+    # A law of the library for each topic, named in the refusal. test_every_named_law_is_enabled keeps these true.
+    "physics": ["mechanics.kinetic_energy", "electrostatics.force_exact", "fluids.reynolds"],
+    "chemistry": ["kinetics.rate", "kinetics.half_life_second_order", "thermodynamics.gibbs_change"],
+    "astronomy": ["orbits.orbit_speed", "interacting_bodies.gravity", "spacetime.interval"],
+    "quantum": ["light.photon_energy", "matter_waves.wavelength", "physical_qubits.pulse_time"],
+}
+
+
+def accept(program, topic):
+    """check, and the two rules that make a formalization worth publishing: it checks an instance, and it builds on
+    the library. A goal that totum could not run on one exact case, or that calls no law, says nothing a number
+    could not (team#274)."""
+    result = check(program, topic)
+    calls = parse(program)[-1]
+    for call in calls:
+        word = call.func.id
+        if word == "show":
+            require(len(result["instance"]) >= 1 and any(i.startswith("show:") for i in result["instance"]),
+                    "Give the goal one exact instance, as @theorem(example=[x == 2, ...]). Totum checks it against "
+                    "your assumptions and the goal, so a goal that is false there, or an assumption no case meets, is refused.")
+        elif word != "reaches":
+            require(any(kw.arg == "example" for kw in call.keywords),
+                    f"Give {word} an example start that meets the assumptions, as {word}(..., example=[x == 0, ...]).")
+    laws = ", ".join(TOPIC_LAWS.get(topic, TOPIC_LAWS["physics"]))
+    require(result["library"],
+            f"Build the goal on a law of the library, not on inline formulas or rates: load a program with "
+            f'use("...") and call one of its functions. For {topic}: {laws}.')
+    return result
+
+
 def kept_starter(program, goal, comment):
     """The starter made from the author's own text: the lines before the theorem as they are, the goal function (the
     theorem's body as it is) and the sorry. The code in it is checked against the syntax tree by require_same_code."""
@@ -809,7 +955,7 @@ def kept_starter(program, goal, comment):
             f"{docstring}{body}{text[body_end:].rstrip()}\n\n\n{ending(theorem.name, goal)}")
 
 
-def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=True):
+def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=True, instance=()):
     """The statement data of each goal in calls, all under the same assumptions and definitions.
 
     The examples are read and checked once, on the model as written. The astronomy check evaluates a
@@ -827,6 +973,7 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
     # Read before the check below: given runs before the theorem's own lines, so its example
     # cannot use a name defined there either.
     named = read_example(model, example) if check_example else []
+    exact_case = read_example(model, instance) if check_example else []
     require(all(node.targets[0].id not in model.values for node in local),
             "Define assumptions and the example using the model variables above the theorem.")
     require(all(prover._is_defined(c.of) for c in given), "Give assumptions that are defined.")
@@ -839,6 +986,11 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
         prover._now.given.extend(given)
         try:
             table, data, kind = goal_data(model, call, given)
+            if exact_case and kind == "show":
+                # The check totum's theorem(example=...) makes: the case meets the assumptions, then the goal holds.
+                matched, failure = prover._instance_counterexample(exact_case, given, data["always"])
+                require(matched, "The theorem example does not meet every assumption in given.")
+                require(failure is None, f"The theorem example is a counterexample to the goal: {failure}.")
             own = next((kw.value for kw in call.keywords if kw.arg == "example"), None)
             if own is not None and check_example:
                 require(isinstance(own, (ast.List, ast.Tuple)) and own.elts,
@@ -846,6 +998,7 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
                 state = read_example(model, own.elts)
         finally:
             del prover._now.given[before:]
+        counted = data.pop("counted", [])
         start, throughout = list(data.get("start", ())), list(data.get("throughout", ()))
         # The search for a case depends on the order of its claims, so search them in totum's order:
         # lasts asks for throughout, then always and never_falls; joined asks for start, then throughout (#86).
@@ -859,6 +1012,13 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
             require(not check_example or meets(state, [*given, *starting, *before_goal]),
                     f"The example of {kind} does not meet the assumptions, start and throughout"
                     + (", or the goal is already met there." if before_goal else "."))
+            # A state where the goal is not met, and counts_down is below zero or falls slower than by, is one
+            # that no proof of happens can get past: the goal is false as stated (#97).
+            require(not check_example or not any(
+                countdown_fails(state, [*given, *starting, *before_goal], claim) for claim in counted),
+                    "At the example of happens, where the goal is not met, counts_down has to be at least zero and "
+                    "fall at a rate of at least by. It does not, so no proof can show this goal. Choose another "
+                    "counts_down and by, or check the example.")
             premises = []
         # The example already met the assumptions. What a motion adds at its start is searched for, with
         # the 5000 tries totum gives it, so a goal is not refused here for luck that totum would have.
@@ -933,9 +1093,9 @@ def a_case_near(example, claims, tries=400):
     # A number that the example leaves out is in no assumption, so it may start anywhere.
     start = {x: Fraction(1) for x in names}
     for claim in example:
-        for x, times, rest in prover._settled([claim], set(names)):
+        for x, times, rest in prover_core._settled([claim], set(names)):
             if set(claim.of.top) <= {((x, 1),), ()}:
-                start[x] = -prover._at(rest, start) / prover._at(times, start)
+                start[x] = -prover_core._at(rest, start) / prover_core._at(times, start)
     equalities = []
     for claim in claims:
         top = claim.of.top
@@ -953,15 +1113,15 @@ def a_case_near(example, claims, tries=400):
         for x in held:
             case[x] *= chance.choice(NEARBY)
         for _ in equalities:
-            broken = next((ways for top, ways in equalities if prover._at(top, case)), [])
-            ways = [way for way in broken if way[0] not in held and prover._at(way[1], case)]
+            broken = next((ways for top, ways in equalities if prover_core._at(top, case)), [])
+            ways = [way for way in broken if way[0] not in held and prover_core._at(way[1], case)]
             if not ways:
                 break
             x, times, rest = chance.choice(ways)
-            case[x] = -prover._at(rest, case) / prover._at(times, case)
+            case[x] = -prover_core._at(rest, case) / prover_core._at(times, case)
             held.add(x)
-        if (all(prover._in_bounds(names[x], value) for x, value in case.items())
-                and prover._keeps_whole(case) and prover._is_met(claims, case)):
+        if (all(prover_core._in_bounds(names[x], value) for x, value in case.items())
+                and prover_core._keeps_whole(case) and prover._is_met(claims, case)):
             return case
     return None
 
@@ -989,6 +1149,31 @@ def meets(example, claims):
         raise Invalid(f"Fix the example: {error}.") from None
     finally:
         prover._now.given[:] = before
+
+
+def countdown_fails(example, premises, claim):
+    """Whether the example establishes a failed countdown condition."""
+    try:
+        return not meets(example, [*premises, claim])
+    except Invalid:
+        # This condition needs another number. Read the exact case that met the premises.
+        case = prover._case_for_example(example, premises)
+        if case is None:
+            return False
+        values = {name: prover._formula(value) for name, value in case.items()}
+
+    # Ask whether the condition fails for every value of the remaining names. Treat those
+    # names as moving so their initial bounds cannot be used for a countdown at a later time.
+    moving = prover._now.moving
+    prover._now.moving |= {name.number for name in prover._unknowns_in([claim.of])} - values.keys()
+    try:
+        remaining = prover._replaced(claim.of, values)
+        opposite = prover.Claim(remaining, claim.kind).opposite()
+        return opposite.proof(quickly=True) is not None
+    except ChemError:
+        return False
+    finally:
+        prover._now.moving = moving
 
 
 def check_astronomy(theorem, data, model, nodes, local, assumptions, call, example=()):
@@ -1068,7 +1253,7 @@ def unreadable(error):
 def main():
     job = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     try:
-        result = check(job["program"],job["topic"])
+        result = accept(job["program"],job["topic"])
     except Invalid as error:
         # A refusal can quote a counterexample of any length, and the API refuses an error over its limit.
         result = {"error":str(error).encode("utf-8")[:MAX_ERROR_BYTES].decode("utf-8", "ignore")}
