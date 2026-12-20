@@ -89,6 +89,12 @@ class SearchTest(unittest.TestCase):
         found = search.loose(catalog.entries(), "my blood alcohol after two beers", 3)
         self.assertEqual(found[0]["id"], "alcohol-zero-order")
 
+    def test_library_search_includes_a_pinned_program_without_map_metadata(self):
+        self.assertNotIn("atomic_spectra", catalog.programs())
+        hits = tools.t_search("atomic spectra", scopes=["totum_library"])["hits"]
+        self.assertEqual(hits[0]["id"], "atomic_spectra")
+        self.assertEqual(hits[0]["next"], "totum_library")
+
     def test_a_question_with_no_matching_word_finds_nothing(self):
         self.assertEqual(search.loose(catalog.entries(), "the of and", 5), [])
 

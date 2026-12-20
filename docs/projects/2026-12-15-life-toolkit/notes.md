@@ -196,3 +196,12 @@ searches `/api/catalog?q=` on the server instead of the top 25 of `/ranked`. New
 The judges pin totum 0.6.0, so `data/totum-pin.json` is regenerated (214 library programs, 71 doc
 pages, `f7e2dec`) and `check_claim` runs `uvx totum==0.6.0`. `draft_problem` says to keep the goal out of
 the theorem until it is proved (totum's ADR 67). Released by pushing the tag `cli-v0.4.1`.
+
+## 2026-12-20 — PR 143 review follow-up
+
+The formalization gate counts library calls used by the goal or its assumptions. Starter generation
+reserves `stated` and handles tab indentation and returns that share a line with an assignment.
+The motion examples now pass the publication checker, and toolkit search includes the names of
+pinned programs that lack map entries. The sandbox smoke test uses a library-based goal with an
+exact example. The alcohol worked program uses the reduced Michaelis–Menten fraction because
+loading `catalysts` on Totum 0.10 checks a transitive simulation that exceeds the CPU budget.

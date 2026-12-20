@@ -108,6 +108,13 @@ def t_search(query: str, scopes: list[str] | None = None, most: int = 15) -> dic
     chosen = set(scopes or SCOPES)
     trouble: dict = {}
     entries = [e for e in catalog.entries() if KIND_SCOPE.get(e["kind"]) in chosen - {"problems"}]
+    if "totum_library" in chosen:
+        mapped = catalog.programs()
+        entries.extend(
+            {"kind": "totum_library", "id": name, "title": name.replace("_", " "), "weight": 2,
+             "place": "totum library", "status": "", "next": "totum_library"}
+            for name in totum_docs.pin().get("library", {}) if name not in mapped
+        )
     if "totum_docs" in chosen:
         docs, failed = totum_docs.entries()
         entries += docs
