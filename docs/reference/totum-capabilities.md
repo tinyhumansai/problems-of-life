@@ -42,9 +42,11 @@ is, where it comes from and what it leaves out.
 | `gronwall` | how fast two nearby motions drift apart |
 | `sorry("...")` | the step left open. An open problem is a program with a `sorry`; an answer replaces it with a proof |
 
-A formalization of an open problem has to check one exact instance of its goal (`@theorem(example=[...])`, run by
-totum) and has to call a law from the library. [Formalize a proposed statement](../formalizations.md#what-the-checker-requires)
-says how. One passing instance is a screen that catches a false goal, not a proof for every value.
+A formalization of an open problem uses a law from the library. For `show`, the checker tests
+the assumptions and conclusion on one exact case from `@theorem(example=[...])`. The example
+for `lasts`, `happens`, `joined` or `tells` checks the starting state. A `reaches` goal specifies
+a starting box. The solver must still prove the goal.
+See [Formalize a proposed statement](../formalizations.md#what-the-checker-requires).
 
 An answer is checked with `totum --no-sorry --proofs proofs.json problem.totum.py`, and a second
 program that shares no code with the prover checks the proof file.

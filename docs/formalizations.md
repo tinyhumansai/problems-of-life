@@ -34,10 +34,10 @@ Two rules apply to every goal (totum#274). A draft that breaks one is invalid, a
    for physics, `orbits.orbit_speed` for astronomy, `light.photon_energy` for quantum. Constructs are not
    counted: `unknown` and `show` alone do not satisfy it.
 
-The checker returns `instance` (what checked the instance, for each goal) and `library` (the functions called),
+The checker returns `instance` (what was checked for each goal) and `library` (laws used in the formal statement),
 and the answers API refuses a draft that has none of either.
 
-The starter of a goal with an instance is your file with its return in `with stated("Prove the formal goal."):`,
+The starter of a `show` goal with an instance is your file with its return in `with stated("Prove the formal goal."):`,
 and totum runs it: it says that the goal is still to be shown and checks the instance. To answer, take away the
 `with stated` and let `show` have its proof. The starter of a motion goal is still a goal function and a theorem
 that returns `sorry`, which totum 0.10 does not run: it refuses a goal function that no theorem calls, and a
@@ -121,49 +121,36 @@ sign, so prefer one where the roots allow it.
 | Start and conclusion | `joined([], rates, start=[...], always=[...], throughout=[...], example=[...])` |
 | One method for every start | `tells(rates, start=[...], endings=[ending("...", says(...)), ...], example=[...])` |
 
-The open-goal format uses explicit `given` assumptions instead of the `above`, `below`, `between` and `whole`
-shorthands of `unknown`. They are in totum 0.10, but the goal checker takes the name and unit only, so a keyword
-there is refused with "Use positional arguments for formulas and library calls." Put the bound in
-`given` instead: `with given(m > 0, ...)`.
+The open-goal format uses explicit `given` assumptions for bounds, for example `with given(m > 0, ...)`.
+The checker takes only the name and unit in `unknown`. Whole-number unknowns (`whole`) are unsupported.
 
 ### Where a motion starts: `joined`
 
 `lasts` takes what it keeps as both the start and the conclusion, so "if `x` is 0 at first, then `v` stays
-above 0" cannot be said with it. `joined` says it: `start` is assumed at the first moment, `always` is
-what holds from then on, and `throughout` is assumed at every moment. The list in front is empty, because
-the goal does not know which theorems the proof builds on. The solver puts their own there.
+above 0" cannot be said with it. `joined` says it. In this example a body starts at the origin with
+positive momentum. Its mass stays positive and its velocity stays constant. The empty list names
+the theorems the solver will supply.
 
 ```python
 from totum import *
+mech = use("mechanics")
 x = unknown("x", "m")
 v = unknown("v", "m/s")
+m = unknown("m", "kg")
 
 @theorem
 def keeps_going():
-    return joined([], [(x, v), (v, 0)], start=[x == 0, v > 0], always=[v > 0])
+    with given(m > 0):
+        return joined([], [(x, v), (v, 0)], start=[x == 0, v > 0],
+                      always=[mech.momentum(m, v) > 0],
+                      example=[x == 0, v == quantity("1 m/s"), m == quantity("1 kg")])
 ```
 
-The checker renders this goal (copied from a run):
+A matching proof keeps the rates, assumptions, start and conclusion and supplies its own theorems
+in the first argument, as in `joined([step], ...)`.
 
-```text
-keeps_going
-  v changes at the rate 0
-  x changes at the rate v
-  at first: x == 0 and v > 0
-  so, from then on: v > 0
-  # Totum open goal v1
-```
-
-A proof matches it when it has the same rates, the same `start`, `throughout` and `always`, and nothing
-else: `joined([step], [(x, v), (v, 0)], start=[x == 0, v > 0], always=[v > 0])`, where `step` is a theorem
-of the solver's own, such as `lasts([(x, v), (v, 0)], always=[v > 0])`. A proof with a weaker start, another
-conclusion, or an extra `throughout` states something else and does not match.
-
-What it needs and does not do:
-
-- `start` and `always` are both needed. `throughout` and `example` are optional. `example` names a state
-  that meets `given`, `start` and `throughout` (not `always`, which is the conclusion), as in `lasts`. It
-  is kept in the starter and not printed in the goal. `once` and `using` are refused.
+- `start`, `always` and `example` are required. `throughout` is optional. The example names a state
+  that meets `given`, `start` and `throughout`. It is kept in the starter. `once` and `using` are refused.
 - The goal says that an unknown with no rate "never changes" when `given`, `start` or `always` mentions
   it, as `lasts` does. totum prints that line only when a theorem in the proof follows that unknown, so
   the solver's theorem has to mention it too. An unknown that only `throughout` mentions is not said to
@@ -177,10 +164,12 @@ What it needs and does not do:
 
 Some questions ask for no single fact: "put in any exact start: is there one method that always stops and
 says rightly how it ends?" `tells` states that. It needs a totum that has the word; with an older one the
-checker says "The totum that the judges run has no tells yet."
+checker says "The totum that the judges run has no tells yet." In the units used below, a
+unit-mass body's momentum gives its velocity. The example supplies its initial state.
 
 ```python
 from totum import *
+mech = use("mechanics")
 x = unknown("x")
 w = unknown("w")
 a = unknown("a")
@@ -191,7 +180,8 @@ stays = ending("it stays behind a mark", says(always=[x <= R]), some=[R])
 
 @theorem
 def it():
-    return tells([(x, w)], start=[x == a], endings=[gets_away, stays])
+    return tells([(x, mech.momentum(1, w))], start=[x == a],
+                 endings=[gets_away, stays], example=[x == 0, a == 0, w == 1])
 ```
 
 The checker renders this goal (copied from a run):
