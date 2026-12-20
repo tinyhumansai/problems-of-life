@@ -42,10 +42,12 @@ Then make the two other "x ago" places tick: `modules/queue/lib/pipelines.ts` (`
   the newest five items as a vertical list (`divide-y divide-line border-y border-line`, one `ActivityItem` per
   row, time on the right).
 - Export an `ActivityFeedProvider` and consumer hook from the activity module. Mount the provider in
-  `routes/LangLayout.tsx` around `SiteFrame` and its outlet. It owns the single
+  `routes/LangLayout.tsx` around `SiteFrame` and its outlet. Also wrap the standalone `SiteFrame` in
+  `routes/GlobalNotFound.tsx` with the provider inside its `LocaleProvider`. On either route it owns the single
   `useQuery(ActivityDocument, { limit: 20 }, { poll: 15_000, ttl: "max-age" })` call and the field handling
   from `02` §8.1. Pass null variables and hide the feed on `/login` and `/welcome`. The strip and list use
   the provider's result; the list takes the first five items. Mounting the list starts no request or timer.
+  Test that an unmatched URL shows the strip and starts one Activity polling schedule.
 - New rows slide in? No: new rows get the "new for a moment" treatment from 2.1 (a background that fades out
   over 3 s; under reduced motion a "New" text badge for 10 s instead).
 - Place it in `modules/landing/components/HomeLive.tsx` after the numbers section, with an `h2` from

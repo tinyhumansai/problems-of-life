@@ -229,7 +229,9 @@ const activity = fieldState(query, (data) => data.activity, "activity");
 Keep two pieces of state: `shown` (the items on screen) and `next` (the newest items from the server).
 
 - First data: `shown = items`.
-- Later data: if the ids are the same in the same order, do nothing. Otherwise set `next`.
+- Later data: compare the ordered item payloads with `shown`, including the IDs and all fields used for
+  rendering, links and timestamps. If they match, clear `next`. Otherwise replace `next` with the latest
+  items. An unchanged ID can still carry a new count, title, amount or timestamp.
 - Apply `next` to `shown`:
   - in moving mode, on the track's `onAnimationIteration` event (the moment the loop starts again, so nothing
     jumps under the reader's eyes);
@@ -255,7 +257,7 @@ Keep two pieces of state: `shown` (the items on screen) and `next` (the newest i
         <ul aria-hidden className="flex shrink-0 items-center gap-6 pe-6">{/* same items, tabbable={false} */}</ul>
       </div>
     </div>
-    <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-pressed={paused}
+    <Button variant="ghost" size="icon" className="size-7 shrink-0"
             aria-label={paused ? copy.play : copy.pause} onClick={() => setPaused((p) => !p)}>
       {paused ? <Play /> : <Pause />}          {/* lucide-react icons, aria-hidden */}
     </Button>
@@ -346,11 +348,13 @@ Cases:
 9. Empty `items` shows `copy.empty`.
 10. Loading shows the row (36px reserve) with a skeleton (`loadingView` helper).
 11. Moving mode renders two lists; the second is `aria-hidden` and its links have `tabindex="-1"`.
-12. The pause button switches its label and `aria-pressed`. The strip's `data-paused` stops both the track
+12. The pause button's accessible label switches between the Pause and Play actions. The strip's
+    `data-paused` stops both the track
     and the dot. Verify both animations' play states in a browser.
 13. Reduced motion: one item at a time; after `vi.advanceTimersByTime(6000)` the next item shows; no second list.
 14. New data while moving is not shown until an `animationiteration` event fires on the track; when paused it
-    shows at once.
+    shows at once. If a poll queues B while A is shown and the following poll returns A, the next loop
+    still shows A. A changed count or title under the same item ID updates at the loop point.
 15. Polling: with fake timers, a second request is made after 15 s.
 16. The section has `aria-label` and no `aria-live` anywhere inside it.
 

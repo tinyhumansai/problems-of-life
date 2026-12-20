@@ -84,7 +84,10 @@ Release the strip and waves 1–3 together so each site's queries and fields are
    `HomeStats`, and the wave queries for the leaderboard and profile. Require the expected fields and no
    GraphQL errors, even for HTTP 200. Verify that superseded IDs still in use by the live site work too.
 6. **Deploy the site at the verified SHA.** Cancel held runs for intermediate site commits so they cannot
-   deploy afterward, then approve the run for the verified SHA. On the live site, check the strip on `/`,
+   deploy afterward. If there is no run for the verified SHA and it is still the tip of `main`, manually
+   dispatch `deploy-site` on `main`. If `main` has advanced and there is no run for the verified SHA,
+   repeat steps 3–5 for the new target. Confirm the held run's head SHA matches the verified SHA before
+   approving it. On the live site, check the strip on `/`,
    its absence on `/login`, and the home, queue, leaderboard and profile views. In the Network panel, check
    that the activity poll uses the persisted ID and that repeat requests can hit the CDN cache.
 
@@ -107,8 +110,10 @@ Backend
 - [ ] privacy: pending/rejected/withheld proposals, failed answers, pipeline tests, archived problems,
       drafts, unfunded bounties and inactive sponsors never appear; no private keys in the JSON (tested)
 - [ ] bursts by one account within 30 minutes are one item with a count; first proofs, bounties, sponsors never grouped
-- [ ] `countAtLeast` set when a burst reaches the read limit
-- [ ] `limit` 1 to 50, default 20; anything else is 400 (REST) or an error (GraphQL)
+- [ ] `countAtLeast` is true when the backend marks a burst truncated per `01` §3. A burst that reaches
+      200 and exhausts its source has an exact count.
+- [ ] REST and GraphQL accept limits 1 to 50. Test that omission and explicit zero both use 20,
+      and that negative values and values above 50 return 400 (REST) or an error (GraphQL).
 - [ ] `Cache-Control: public, max-age=10` on REST and GraphQL; server cache 10 s; one load per 10 s per process
 - [ ] index `bounties.by_status_funded` created at start
 - [ ] `TestEveryRESTKeyIsInTheSchema` lists the four new types
@@ -120,7 +125,7 @@ Site
 - [ ] the strip is directly under the header on every page but `/login` and `/welcome`, and scrolls away
 - [ ] it reserves 36px while loading; nothing on the page moves when the data arrives
 - [ ] it scrolls at about 40px/s without a jump at the loop point; new data swaps in at the loop point
-- [ ] hover, keyboard focus and the button pause it; the button says pause/play and has `aria-pressed`
+- [ ] hover, keyboard focus and the button pause it; the button's accessible name gives the current Pause or Play action
 - [ ] reduced motion: no scrolling; one item at a time every 6 s; pausable
 - [ ] the hidden copy is `aria-hidden` with untabbable links; no `aria-live`
 - [ ] words: "proved", "first proof", "200+"; no "solved", no exclamation marks; all strings in `en.json`

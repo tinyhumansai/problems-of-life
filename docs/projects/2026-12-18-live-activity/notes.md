@@ -117,3 +117,4 @@ a separate activity page (the `/queue` page is the full list), and personal feed
 - 2026-12-20: PR #127 review clarified the production hold, persisted-query verification and rollback for all three waves.
 - 2026-12-20: The backend plan now specifies event-time reads and applies privacy checks before the public-event limit. The reviewed #82 diff still cuts proposal candidates by creation time, so apply these corrections in the backend before release.
 - 2026-12-20: The site plan now retains the last valid feed on GraphQL field errors, pauses both strip animations, shares one Activity polling owner, and specifies the HomeStats cache prime already present in the site stack.
+- 2026-12-20: PR #127 review clarified ticker updates and the pause label, added the standalone 404 to the shared feed plan, and aligned the release checklist with the deployment workflow and backend limits.
