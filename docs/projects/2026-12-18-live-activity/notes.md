@@ -115,3 +115,4 @@ a separate activity page (the `/queue` page is the full list), and personal feed
   - `demo/live-activity-all` in both repos holds everything merged, for a look end to end. It is not for merging.
 
 - 2026-12-20: PR #127 review clarified the production hold, persisted-query verification and rollback for all three waves.
+- 2026-12-20: The backend plan now specifies event-time reads and applies privacy checks before the public-event limit. The reviewed #82 diff still cuts proposal candidates by creation time, so apply these corrections in the backend before release.

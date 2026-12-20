@@ -24,18 +24,18 @@ number has moved, search for the quoted code instead.
 - A new package `internal/activity` with a `Service` that returns the latest public events, newest first.
 - `GET /api/activity?limit=20`: no sign-in, `Cache-Control: public, max-age=10`.
 - GraphQL field `activity(limit: Int): ActivityFeed`, same data, same cache.
-- One new MongoDB index (bounties by status and funding time).
+- MongoDB indexes for proposal review time, formalization publication time and bounty funding time.
 - Tests for every privacy rule, the grouping, the route and the schema.
 - A section in `docs/api.md`.
 
 ## 2. The events
 
-There are five kinds. Each comes from one collection, through an index that exists (one new index is marked).
+There are five kinds. Read each source in descending event-time order. Use `_id` ascending to break ties within each read.
 
 | `kind` | Means | Collection and filter | Sort (index) | Event time | Actor | Subject |
 |---|---|---|---|---|---|---|
-| `proposed` | A problem proposal was approved | `proposals`: `status: "approved"` | `createdAt: -1` (`by_status`) | `reviewedAt`, else `createdAt` | `handle`, `githubId` | the problem if `catalog.GetPublished(id)` finds it, else the proposal |
-| `formalized` | A formalization was approved and its problem is public | `formalizations`: `status: "approved"` | `createdAt: -1` (`queue`) | `reviewedAt`, else `createdAt` | `handle`, `githubId`; **none** when `draftedBy == "pipeline"` or `handle == "auto:pipeline"` (then `byPipeline: true`) | the problem (`problemId`) |
+| `proposed` | A problem proposal was approved | `proposals`: `status: "approved"` | `reviewedAt: -1` for reviewed proposals and `createdAt: -1` for the fallback stream (new indexes, §6.1) | `reviewedAt`, else `createdAt` | `handle`, `githubId` | the problem if `catalog.GetPublished(id)` finds it, else the proposal |
+| `formalized` | A formalization was published and its problem is public | `formalizations`: `status: "approved"`, `publishedAt` set | `publishedAt: -1` (`by_status_published`) | `publishedAt` | `handle`, `githubId`; **none** when `draftedBy == "pipeline"` or `handle == "auto:pipeline"` (then `byPipeline: true`) | the problem (`problemId`) |
 | `proved` | An answer proved its problem | `submissions`: `status: "proved"`, `kind: "problem"` | `verdict.judgedAt: -1` (`by_status_judged`) | `verdict.judgedAt` | `handle`, `githubId` | the problem (`problem`) |
 | `funded` | Someone added money to a problem's bounty | `bounties`: `status: "funded"` | `fundedAt: -1` (**new index** `by_status_funded`) | `fundedAt` | `handle`, `githubId` | the problem, or the proposal when `problemId` is a `c-…` id not in the catalog |
 | `sponsored` | A sponsor started | `sponsors`: `status` in `["active", "past_due"]` | `activatedAt: -1` (no index; the collection has a handful of rows) | `activatedAt` | none | `{kind: "sponsor", title: <sponsor.name>}` |
@@ -69,8 +69,10 @@ Drop an event when any of these is true:
 
 Never put these in the output, even if they are in the document you read: email, `nonce`, file keys, logs,
 `sigDigest`, `stripeSessionId`, `stripeSubscriptionId`, the raw `_id` of a submission, bounty or sponsor (use the
-hashed id, section 3), the sponsor's `handle` or `githubId`, the `screening` object. Use a projection on every
-`Find` so these fields are never even read.
+hashed id, section 3), the sponsor's `handle` or `githubId`, or any `screening` data. Use a projection on
+every `Find`. Proposal reads for `proposed` and `funded` must include the screening fields that
+`Proposal.Withheld()` checks. Keep them inside the privacy filter and exclude them from the public event.
+Read source `_id` values internally to generate the public IDs.
 
 ### 2.2 The first-proof tag
 
@@ -166,7 +168,7 @@ File `internal/activity/service.go`.
 
 ```go
 const (
-	perSource    = 200              // newest documents read from each collection
+	perSource    = 200              // newest public events kept per source
 	MaxLimit     = 50
 	DefaultLimit = 20
 	cacheTTL     = 10 * time.Second
@@ -199,30 +201,32 @@ How `Feed` works:
    `loading`. Otherwise load. Use `context.WithoutCancel(ctx)` for the load so one cancelled request does not
    fail the others (as `internal/profiles/highlights.go:80` does). Do not cache errors. The pattern to copy is
    `cache[T]` in `internal/profiles/profiles.go:579`: copy it (it is unexported), do not import it.
-3. Load: run the five reads (section 2) **one after another** (they are each a few ms on an index; keep it
-   simple, no goroutines). Each read is
-   `Find(ctx, filter, options.Find().SetSort(...).SetLimit(perSource).SetProjection(...))`
-   then `store.ReadAll(ctx, cur, &docs)` (the helper used everywhere in the repo).
-4. For each document, apply the privacy rules (2.1), then build an `event`. Mark the **oldest** event read from
-   a source `truncated: true` when the source returned exactly `perSource` documents (more exist; a burst that
-   reaches it may be longer than we counted).
+3. Load the five sources one at a time. Apply status and kind predicates in MongoDB. Page candidates in the
+   order in §2 using the last sort timestamp and `_id` as the cursor. For proposals, read two disjoint
+   streams (with a review time, and with a missing or null review time), then merge by effective event time
+   and `_id` before counting events toward the source limit. Formalizations use publication time and
+   exclude rows without it.
+4. Apply the remaining public-event checks in §2.1 before counting each candidate. Continue each source
+   until it is exhausted or one more public event than `perSource` is found. Keep the newest `perSource`
+   public events and mark the oldest kept event `truncated: true` if a further public event was found.
+   Propagate read errors instead of caching an incomplete scan.
 5. Merge all events, sort newest first (ties: by ID ascending so the order is stable), `group()`, keep the
    first `MaxLimit`, set `GeneratedAt`, store in the cache.
 6. Return `Items[:min(limit, len(Items))]`. **Copy** the slice before returning so callers never share it.
 
 Funded events whose subject is a proposal need the proposal's title and its withheld state. Read those in one
-extra query: collect the `c-…` ids not found in the catalog, then
+extra query: for each batch of funded candidates, collect the `c-…` ids not found in the catalog, then
 `Proposals().Find({_id: {$in: ids}, status: "approved"}, projection {title, screening})`, and drop any
 withheld or missing one.
 
-The approved formalizations need their problem's title: `cat.GetPublished(problemId)` gives both the check
+Published formalizations need their problem's title: `cat.GetPublished(problemId)` gives both the check
 and the title.
 
 Empty database: return `Feed{Items: []Item{}, GeneratedAt: ...}`. `items` must be `[]`, never `null`.
 
 ## 6. Wiring
 
-### 6.1 Index
+### 6.1 Indexes
 
 `internal/store/schema_payments.go` around line 130, in the `CollBounties` list, add after `by_status_problem`:
 
@@ -231,7 +235,11 @@ Empty database: return `Feed{Items: []Item{}, GeneratedAt: ...}`. `items` must b
 idx("by_status_funded", k("status", 1, "fundedAt", -1)),
 ```
 
-`EnsureSchema` creates it at start. Nothing else to do.
+Add proposal indexes for `(status, reviewedAt desc, _id asc)` and
+`(status, createdAt desc, _id asc)` for the fallback read. Use `by_status_published` for formalizations,
+with `(status, publishedAt desc, _id asc)`. Check the paging query plans against representative data and
+extend the funding or proof index with the tie-breaker if needed. `EnsureSchema` creates the indexes at
+start.
 
 ### 6.2 REST route
 
@@ -329,19 +337,19 @@ func activityRoute(c *gin.Context, svc *activity.Service) {
    "GraphQL refuses more instead of cutting"). Add the resolver next to `QueueStats` (line 732):
    ```go
    func (q *queryResolver) Activity(ctx context.Context, limit *int) (*activity.Feed, error) {
-   	if q.d.Activity == nil {
-   		return nil, notConfigured("The activity feed is")
-   	}
-   	n, err := activity.CheckLimit(intOr(limit)) // use whatever helper the file already has for *int; write one if not
-   	if err != nil {
-   		return nil, err
-   	}
-   	out, err := q.d.Activity.Feed(ctx, n)
-   	if err != nil {
-   		return nil, err
-   	}
-   	noteCache(ctx, 10*time.Second, 10*time.Second)
-   	return &out, nil
+       if q.d.Activity == nil {
+           return nil, notConfigured("The activity feed is")
+       }
+       n, err := activity.CheckLimit(intOr(limit)) // use whatever helper the file already has for *int; write one if not
+       if err != nil {
+           return nil, err
+       }
+       out, err := q.d.Activity.Feed(ctx, n)
+       if err != nil {
+           return nil, err
+       }
+       noteCache(ctx, 10*time.Second, 10*time.Second)
+       return &out, nil
    }
    ```
 5. Run `make graphql` (it runs gqlgen and removes `model/models_gen.go`). If gqlgen asks for resolvers you did
@@ -400,6 +408,11 @@ One test per rule, each inserting one event that must show and one that must not
 - limit: 0 → 20 items max; 3 → 3; the 51st item never appears
 - cache: two calls within 10 s with a new document inserted between them return the same feed; after moving
   the service's clock past 10 s the new document shows (make the cache use `s.now()` so the test can move it)
+- a proposal created before more than `perSource` other proposals still appears first when it was reviewed
+  most recently, including with legacy proposals that use creation time
+- a formalization created before more than `perSource` others still appears first when published most recently
+- more than `perSource` newer withheld approvals cannot hide the next public proposal, and neither proposed
+  nor funded events leak screening data
 - `perSource`: insert `perSource + 5` proposals by one account within a minute → one item,
   `count == perSource`, `countAtLeast: true`
 
