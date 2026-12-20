@@ -227,6 +227,11 @@
 .activity-viewport:has(:focus-visible) .activity-track > [aria-hidden] {
   display: none;
 }
+.activity-viewport[data-reduced-motion] {
+  overflow-x: auto;
+  overflow-y: hidden;
+  mask-image: none;
+}
 [dir="rtl"] .activity-track {
   animation-direction: reverse;
 }

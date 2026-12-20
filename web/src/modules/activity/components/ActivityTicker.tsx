@@ -173,7 +173,7 @@ export function ActivityTicker({ copy, locale }: ActivityTickerProps) {
           <span aria-hidden className="activity-dot size-1.5 rounded-full bg-proved" />
           {copy.live}
         </span>
-        <div ref={viewport} className="activity-viewport min-w-0 flex-1" onFocus={(event) => {
+        <div ref={viewport} className="activity-viewport min-w-0 flex-1" data-reduced-motion={reduced || undefined} onFocus={(event) => {
           if (event.target.matches(":focus-visible")) {
             event.target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
           }

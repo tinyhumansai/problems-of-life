@@ -62,3 +62,4 @@ values when a later response contains a GraphQL field error.
 
 The keyboard reveal leaves pointer activation on the moving strip intact.
 The shared statistics cache keeps its last usable answer across remounts.
+The reduced-motion strip can scroll manually when an item is wider than the viewport.
