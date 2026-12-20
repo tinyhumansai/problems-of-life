@@ -214,7 +214,7 @@ it
   A condition in `given` on what moves only lets a formula be written down, such as a pull that divides by a
   distance. It is not part of the goal, and the rendered text does not have it.
 - Each ending has a name in plain words, of at most 80 characters, and one or more `says`. `for_each=[N]` is
-  for any number, and `some=[R]` for a number that there is. Give `example` when the search finds no start.
+  for any number, and `some=[R]` for a number that there is. Give an `example` that meets the starting conditions.
 - Check that every start has a right answer, or no method can exist. Where two answers meet, let them
   overlap: no method can tell "nearer than `d`" from "never nearer than `d`" when the motion only just gets
   there, but it can tell "nearer than 1.01 `d`" from "never nearer than `d`".

@@ -548,7 +548,7 @@ def splitting():
 """
         result = accept(program, "quantum")
         self.assertIn("fine_structure.lande_factor", result["library"])
-        self.assertIn("4/3", result["statement"])
+        self.assertIn("so: (1/3) * b > 0", result["statement"])
         with self.assertRaisesRegex(Invalid, "lande_factor exact angular momentum numbers"):
             check(program.replace('lande_factor(1,', 'lande_factor(b,'), "quantum")
 
