@@ -1462,6 +1462,42 @@ class InstanceAndLibrary(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, "kinetics.rate, kinetics.half_life_second_order"):
             accept(program, "chemistry")
 
+    def test_library_calls_used_only_by_examples_do_not_count(self):
+        head = 'from totum import *\nmech = use("mechanics")\nx = unknown("x")\ncase = mech.work(2, 3)\n'
+        programs = (
+            '@theorem(example=[x == case])\ndef positive():\n    return show(x > 0)\n',
+            '@theorem\ndef moving():\n    return joined([], [(x, 0)], start=[x > 0], '
+            'always=[x > 0], example=[x == case])\n',
+        )
+        for body in programs:
+            with self.subTest(body=body), self.assertRaisesRegex(Invalid, "Build the goal on a law"):
+                accept(head + body, "physics")
+
+    def test_stated_is_reserved_for_the_starter(self):
+        program = self.program(self.CASE)
+        for source in (
+            program.replace("m = unknown", "stated = unknown").replace("m ==", "stated ==")
+                   .replace("m > 0", "stated > 0").replace("work(m,", "work(stated,"),
+            program.replace("def grows", "def stated"),
+            program.replace("        return", "        stated = mech.work(m, v)\n        return"),
+        ):
+            with self.subTest(source=source), self.assertRaises(Invalid):
+                accept(source, "physics")
+
+    def test_starter_wraps_only_the_return_in_a_tab_indented_suite(self):
+        program = self.program(self.CASE).replace(
+            "        return show(mech.work(m, v) > 0)",
+            "        work = mech.work(m, v); return show(\n            work > 0)  # The goal.",
+        )
+        program = "\n".join(line.replace("    ", "\t", len(line) - len(line.lstrip()))
+                            for line in program.splitlines())
+        result = accept(program, "physics")
+        self.assertIn('\t\twork = mech.work(m, v)\n', result["starter"])
+        self.assertIn('\t\t    return show(', result["starter"])
+        self.assertIn('# The goal.', result["starter"])
+        run = run_starter(result["starter"])
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
     def test_a_motion_with_no_example_start_is_refused(self):
         program = ('from totum import *\nx = unknown("x", "m")\nv = unknown("v", "m/s")\n'
                    "@theorem\ndef keeps_going():\n    return joined([], [(x, v), (v, 0)], start=[x == 0, v > 0], "

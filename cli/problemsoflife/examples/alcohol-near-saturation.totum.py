@@ -6,8 +6,8 @@
 # are about fractions of the top speed, which they do not change.
 
 # Dividing the Michaelis–Menten rate by its top speed cancels enzyme amount
-# and turnover. Checking catalysts with Totum 0.10 also runs its unrelated
-# motion theorems, so check this reduced fraction directly.
+# and turnover. Checking catalysts with Totum 0.10 also runs its dependencies,
+# including a costly simulation theorem, so check this reduced fraction directly.
 half_saturation = exact("0.001")  # mol/L, about 1 mM
 
 
