@@ -1592,7 +1592,7 @@ def goal():
 """
         shifted = program.replace("second = integral(u,", "second = integral(u + 1,")
         statement = self.render(self.prove(program))
-        self.assertIn("integral(1 du from 0 to b) + 2*integral(1 du from a to a + b)", statement)
+        self.assertIn("integral(1 du from 0 to b) + 2 * integral(1 du from a to a + b)", statement)
         self.assertEqual(statement, self.render(self.prove(shifted)))
 
     def test_an_integral_of_a_wave_is_not_printed(self) -> None:
