@@ -36,7 +36,8 @@ other 13 join other theorems to a prose `sorry`. They need a formal statement
 before they can be listed.
 
 Names must be plain, or no answer can pass: the theorem and every unknown are letters, digits and
-`_`, starting with a letter, with single spaces allowed between words (`G M`), at most 40 characters.
+`_`, starting with a letter, with single spaces allowed between words (`G M`): at most 80 characters for
+the theorem, and 40 for an unknown.
 No `'`, `^`, `|` or `#`, though totum takes them: the judges refuse any name that could imitate
 other text in the statement (`distrust()` in `verifier/batch_judge.py`, used by both judges).
 
@@ -46,7 +47,7 @@ A law holds only inside its range. totum's water-wave laws, for one, refuse wave
 ## Steps
 
 1. Write the claim with a reference proof, outside the repo. Check it with the totum the judges run:
-   `pip install totum==0.6.0` (Python 3.14 or later), or `uvx totum@0.6.0 <file>` for one run. That
+   `pip install totum==0.8.0` (Python 3.14 or later), or `uvx totum@0.8.0 <file>` for one run. That
    release is the pinned commit (`verifier/totum.txt`; `verifier/totum-version.txt` names the release,
    and `test.yml` checks the two agree):
    `totum --no-sorry --proofs proofs.json reference.totum.py`
