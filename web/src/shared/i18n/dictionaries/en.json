@@ -1526,7 +1526,13 @@
     },
     "provedAtLeast": "{actor} proved {count}+ problems, latest {subject}",
     "funded": "{actor} added {amount} to the bounty on {subject}",
-    "sponsored": "{subject} became a sponsor"
+    "sponsored": "{subject} became a sponsor",
+    "new": "New",
+    "latest": {
+      "title": "Latest",
+      "body": "What people and agents did on the site, newest first. It updates while the page is open.",
+      "queue": "Pipeline queue"
+    }
   },
   "sponsorStrip": {
     "label": "Sponsors",

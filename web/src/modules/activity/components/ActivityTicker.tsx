@@ -5,8 +5,8 @@ import { Button } from "@/shared/design-system";
 import { type Locale } from "@/shared/i18n";
 import { ActivityDocument, useQuery } from "@/shared/graphql";
 import { type ActivityCopy, type ActivityItemData } from "../lib/describe";
-import { useNow } from "../lib/use-now";
-import { useReducedMotion } from "../lib/use-reduced-motion";
+import { useNow, useReducedMotion } from "@/shared/time";
+import { feedOptions, feedVariables } from "../lib/feed";
 import { ActivityItem } from "./ActivityItem";
 
 // The live strip under the header. Shows the newest public events and keeps them moving; new data waits for
@@ -28,7 +28,7 @@ const keyOf = (items: readonly ActivityItemData[]) => JSON.stringify(items);
 export function ActivityTicker({ copy, locale }: ActivityTickerProps) {
   const { pathname } = useLocation();
   const hidden = HIDDEN_PATHS.includes(pathname);
-  const { state } = useQuery(ActivityDocument, hidden ? null : { limit: 20 }, { poll: 15_000, ttl: "max-age" });
+  const { state } = useQuery(ActivityDocument, hidden ? null : feedVariables, feedOptions);
   const incoming = state.kind === "ready" ? state.data.activity?.items ?? null : null;
 
   const now = useNow();
