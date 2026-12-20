@@ -396,7 +396,7 @@ def positive():
     with given(x > 0):
         return show(x + x > 0)
 """
-        theorem, nodes, local, definitions, assumptions, _, _, calls = parse(program)
+        theorem, nodes, local, definitions, assumptions, _, _, _, calls = parse(program)
         [data] = evaluate(Goal(definitions), nodes, local, assumptions, calls)
         self.assertEqual(check(program, "physics")["statement"], canonical_goal(theorem, data))
 
@@ -453,7 +453,8 @@ def both_hold():
                         "orbits.orbit_speed", "orbits.orbit_period", "spacetime.interval",
                         "magnetism.force_on_charge", "magnetism.field_of_wire", "magnetism.field_in_coil",
                         "electrostatics.force", "electrostatics.potential_energy",
-                        "physical_qubits.turning_rate", "physical_qubits.pulse_time", "barriers.isotope_ceiling"}
+                        "physical_qubits.turning_rate", "physical_qubits.pulse_time", "barriers.isotope_ceiling",
+                        "kinetics.rate"}  # kinetics.rate takes lists: test_a_rate_law_renders_with_its_orders
         import annotationlib
         import inspect
         from formalize import LIBRARY
@@ -475,6 +476,15 @@ def both_hold():
                     f"        value = lib.{name}({', '.join(args)})", "        return show(value * value >= 0)", ""])
                 with self.subTest(function=f"{program}.{name}"):
                     self.assertIn(f"{program}.{name}", check(program_text, "physics")["constructs"])
+
+    def test_a_rate_law_renders_with_its_orders(self):
+        # kinetics.rate takes the concentrations and their orders as lists, and gives the rate law's formula.
+        program = ('from totum import *\nlaw = use("kinetics")\nk = unknown("k")\na = unknown("a")\n'
+                   '@theorem(example=[k == 2, a == 3])\ndef rate_is_positive():\n    with given(k > 0, a > 0):\n'
+                   '        return show(law.rate(k, [a], [2]) > 0)\n')
+        result = accept(program, "chemistry")
+        self.assertIn("kinetics.rate", result["library"])
+        self.assertEqual(result["statement"], proof_statement(program))
 
     def test_astronomy_goal_can_use_curved_spacetime(self):
         program = """from totum import *
