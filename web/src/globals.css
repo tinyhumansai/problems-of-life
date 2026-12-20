@@ -214,6 +214,8 @@
 }
 .activity-viewport {
   overflow: clip;
+}
+.activity-viewport[data-moving] {
   mask-image: linear-gradient(to right, transparent, black 2rem, black calc(100% - 2rem), transparent);
 }
 /* Keep the original links in place and let the viewport reveal them as focus moves. */
@@ -230,7 +232,6 @@
 .activity-viewport[data-reduced-motion] {
   overflow-x: auto;
   overflow-y: hidden;
-  mask-image: none;
 }
 [dir="rtl"] .activity-track {
   animation-direction: reverse;
