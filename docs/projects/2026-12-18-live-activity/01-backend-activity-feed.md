@@ -414,13 +414,15 @@ One test per rule, each inserting one event that must show and one that must not
 - more than `perSource` newer withheld approvals cannot hide the next public proposal, and neither proposed
   nor funded events leak screening data
 - `perSource`: insert `perSource + 5` proposals by one account within a minute → one item,
-  `count == perSource`, `countAtLeast: true`
+  `count == perSource`, `countAtLeast: true`. With exactly `perSource` public proposals and no further
+  public event, assert the same count and `countAtLeast: false`.
 
 ### 7.3 `internal/httpapi`
 
 Follow `internal/httpapi/queue_integration_test.go`:
 
 - `GET /api/activity` → 200, `Cache-Control: public, max-age=10`, body has `items` and `generatedAt`
+- With more than 20 available items, omitted `limit` and `?limit=0` both return 20 items.
 - `?limit=abc` → 400 `bad_request`; `?limit=51` → 400; `?limit=-1` → 400
 - with `Deps.Activity == nil` → 503 `not_configured`
 - `public_cache_test.go`: if it lists the policies, add `/api/activity`
@@ -431,7 +433,8 @@ Add a case to the GraphQL tests in `internal/graphql` that asks
 `{ activity(limit: 2) { items { id kind at actor { handle avatarUrl } subject { kind id title } count countAtLeast firstProof byPipeline amountCents } generatedAt } }`
 and compares it to the REST body for the same data. Look for an existing test that compares a GraphQL field
 with its REST route (search for `queueStats` in `internal/graphql/*_test.go`) and copy its shape.
-`limit: 51` must return an error, not 50 items.
+With more than 20 available items, omitted `limit` and `limit: 0` both return 20 items.
+`limit: -1` and `limit: 51` must return errors.
 
 ## 8. Docs
 

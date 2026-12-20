@@ -110,7 +110,7 @@ Backend
 - [ ] privacy: pending/rejected/withheld proposals, failed answers, pipeline tests, archived problems,
       drafts, unfunded bounties and inactive sponsors never appear; no private keys in the JSON (tested)
 - [ ] bursts by one account within 30 minutes are one item with a count; first proofs, bounties, sponsors never grouped
-- [ ] `countAtLeast` is true when the backend marks a burst truncated per `01` §3. A burst that reaches
+- [ ] `countAtLeast` is true when the backend marks a burst truncated per `01` §§4–5. A burst that reaches
       200 and exhausts its source has an exact count.
 - [ ] REST and GraphQL accept limits 1 to 50. Test that omission and explicit zero both use 20,
       and that negative values and values above 50 return 400 (REST) or an error (GraphQL).
