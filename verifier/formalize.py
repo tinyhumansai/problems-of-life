@@ -619,16 +619,19 @@ def check(program, topic):
                       if any(call.func.id == word for call in calls))
     # The starter is the author's own text, so the comments stay. What is published must be what was checked:
     # its code has to be the code of the old, rebuilt-from-the-tree starter, whatever the text around it.
-    starter = kept_starter(program, goal, comment)
+    runnable = bool(instance) and all(call.func.id == "show" for call in calls)
+    starter = stated_starter(program) if runnable else kept_starter(program, goal, comment)
     require(len(starter.encode()) <= MAX_STARTER_BYTES,
             f"The published goal would be over {MAX_STARTER_BYTES // 1024} KiB: shorten the comments, or write a body "
             "that shares a line with its colon on lines of its own, with less indent.")
-    require_same_code(starter, unparsed_starter(theorem, goal, nodes, local, assumptions, example, returned))
+    require_same_code(starter, stated_reference(program) if runnable
+                      else unparsed_starter(theorem, goal, nodes, local, assumptions, example, returned))
     require_no_encoding(starter)
     constructs = {*(call.func.id for call in calls), *model.constructs}
     if assumptions:
         constructs.add("given")
-    return {"theorem":theorem,"statement":statement,"starter":starter,"constructs":sorted(constructs)}
+    return {"theorem":theorem,"statement":statement,"starter":starter,"constructs":sorted(constructs),
+            "instance":instances(calls, instance), "library":sorted(c for c in model.constructs if "." in c)}
 
 
 def unparsed_starter(theorem, goal, nodes, local, assumptions, example, returned):
@@ -745,6 +748,97 @@ JOINED_COMMENT = ("# The empty list in joined([], ...) is where your theorems go
 
 TELLS_COMMENT = ("# The goal has the answers, and no method. Give your own in method=..., with begins, keeps, counts_down\n"
                  "# and by if it goes on. Prove what each answer says in theorems above, and name them in because.\n")
+
+
+STATED_HINT = "# Prove it: take away this with stated(...), and let show(...) have its proof (using=[...] if it needs help)."
+
+
+def with_import(program):
+    """The program with totum's import first, as every starter has it."""
+    if any(isinstance(n, ast.ImportFrom) for n in ast.parse(program).body[:2]):
+        return program
+    return "from totum import *\n\n" + program
+
+
+def last_return(theorem):
+    """The return that gives the goal, and the lines of the with blocks around it."""
+    last = theorem.body[-1]
+    return last.body[-1] if isinstance(last, ast.With) else last
+
+
+def stated_starter(program):
+    """The starter of a goal that has an instance: the author's own text, with its return stated and not proved.
+
+    Totum runs it. The instance in @theorem(example=[...]) is checked against the assumptions and the goal, and the
+    goal is a gap, as with sorry, that the solver takes away by proving it. Since totum 0.10 a theorem that shows
+    nothing or checks no instance fails, so a starter with no instance would not run.
+    """
+    text = own_lines(with_import(program))
+    source, theorem = Source(text), ast.parse(text).body[-1]
+    returning = last_return(theorem)
+    start, end = source.starts[returning.lineno - 1], source.line_end(returning.end_lineno)
+    indent = source.indent(returning.lineno)
+    block = "".join(("    " + line if line.strip() else line) for line in text[start:end].splitlines(True))
+    return (f'{text[:start]}{indent}{STATED_HINT}\n{indent}with stated("Prove the formal goal."):\n{block}'
+            f"{text[end:].rstrip()}\n")
+
+
+def stated_reference(program):
+    """The code that stated_starter has to hold, made from the syntax tree: the program with its return stated."""
+    tree = ast.parse(with_import(program))
+    theorem = tree.body[-1]
+    owner = theorem.body[-1] if isinstance(theorem.body[-1], ast.With) else theorem
+    stated = ast.With(items=[ast.withitem(context_expr=ast.Call(func=ast.Name("stated", ast.Load()),
+                                                                 args=[ast.Constant("Prove the formal goal.")], keywords=[]))],
+                      body=[owner.body[-1]])
+    owner.body[-1] = stated
+    return ast.unparse(ast.fix_missing_locations(tree))
+
+
+def instances(calls, instance):
+    """What checks an instance in each goal: show has the theorem's exact case; a motion has the start it names."""
+    found = []
+    for call in calls:
+        word = call.func.id
+        if word == "show" and instance:
+            found.append("show: the theorem example meets the assumptions and the goal")
+        elif word == "reaches":
+            found.append("reaches: the starting box and the path from it")
+        elif any(kw.arg == "example" for kw in call.keywords):
+            found.append(f"{word}: the example start meets the assumptions, the start and throughout")
+    return found
+
+
+TOPIC_LAWS = {
+    # A law of the library for each topic, named in the refusal. test_every_named_law_is_enabled keeps these true.
+    "physics": ["mechanics.kinetic_energy", "electrostatics.force_exact", "fluids.reynolds"],
+    "chemistry": ["kinetics.rate", "kinetics.half_life_second_order", "thermodynamics.gibbs_change"],
+    "astronomy": ["orbits.orbit_speed", "interacting_bodies.gravity", "spacetime.interval"],
+    "quantum": ["light.photon_energy", "matter_waves.wavelength", "physical_qubits.pulse_time"],
+}
+
+
+def accept(program, topic):
+    """check, and the two rules that make a formalization worth publishing: it checks an instance, and it builds on
+    the library. A goal that totum could not run on one exact case, or that calls no law, says nothing a number
+    could not (team#274)."""
+    result = check(program, topic)
+    root = ast.parse(read(program))
+    calls = parse(program)[-1]
+    for call in calls:
+        word = call.func.id
+        if word == "show":
+            require(len(result["instance"]) >= 1 and any(i.startswith("show:") for i in result["instance"]),
+                    "Give the goal one exact instance, as @theorem(example=[x == 2, ...]). Totum checks it against "
+                    "your assumptions and the goal, so a goal that is false there, or an assumption no case meets, is refused.")
+        elif word != "reaches":
+            require(any(kw.arg == "example" for kw in call.keywords),
+                    f"Give {word} an example start that meets the assumptions, as {word}(..., example=[x == 0, ...]).")
+    laws = ", ".join(TOPIC_LAWS.get(topic, TOPIC_LAWS["physics"]))
+    require(result["library"],
+            f"Build the goal on a law of the library, not on inline formulas or rates: load a program with "
+            f'use("...") and call one of its functions. For {topic}: {laws}.')
+    return result
 
 
 def kept_starter(program, goal, comment):
@@ -983,7 +1077,7 @@ def unreadable(error):
 def main():
     job = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     try:
-        result = check(job["program"],job["topic"])
+        result = accept(job["program"],job["topic"])
     except Invalid as error:
         result = {"error":str(error)}
     except (ChemError, certificates.Refused, SyntaxError, TypeError, ValueError, ArithmeticError, LookupError, AttributeError, RecursionError, MemoryError) as error:
