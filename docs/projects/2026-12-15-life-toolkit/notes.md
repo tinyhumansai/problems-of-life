@@ -249,3 +249,9 @@ field describes both forms of the published starter.
 
 Kept definite integral support from main and reserved both `integral` and `stated`
 against model bindings.
+
+## 2026-12-20 — Give the judge job time to check Totum 0.10
+
+GitHub Actions stopped the judge job at 20 minutes during the formalization suite. The
+job now has 35 minutes and prints each formalization test as it starts so the log shows
+where the cold library checks spend their time. The test coverage and judge limits are unchanged.
