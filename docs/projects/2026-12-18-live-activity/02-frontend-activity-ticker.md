@@ -208,18 +208,21 @@ Props: `{ copy: Dictionary["activity"]; locale: Locale }`.
 ```ts
 const { pathname } = useLocation();
 const hidden = pathname === "/login" || pathname === "/welcome";
-const { state } = useQuery(ActivityDocument, hidden ? null : { limit: 20 }, { poll: 15_000, ttl: "max-age" });
+const query = useQuery(ActivityDocument, hidden ? null : { limit: 20 }, { poll: 15_000, ttl: "max-age" });
+const activity = fieldState(query, (data) => data.activity, "activity");
 ```
 
 - `poll: 15_000` asks again every 15 s while the tab is visible and stops while it is hidden (built into
   `useQuery`). `ttl: "max-age"` follows the API's 10 s cache.
 - `hidden` → render `null`. (Paths have no locale prefix; the locale is `?lang=`.)
-- `state.kind === "off"` (503: the API has no feed) → render `null`.
-- `state.kind === "error"` with nothing shown yet → render `null`. A failed poll keeps the last answer
-  (`useQuery` does that), so an error after data keeps showing the data.
-- `state.kind === "loading"` → the 36px row with the "Live" label and one `Skeleton` bar (`h-3 w-64`), so the
-  page does not move when the data comes.
-- `ready` with no items → the row with `copy.empty` in `text-muted-foreground`, no animation.
+- Save the last valid `ActivityFeed` whenever the field state is ready. An empty feed is valid. On an HTTP
+  failure or an HTTP 200 with a null activity field and GraphQL errors, keep the last valid feed. A field
+  error can replace the query's ready result, so handle it at the field level. Keep the saved feed scoped
+  to this query and its variables.
+- On an initial field or request error, including 503 `not_configured`, render `null`. While first loading,
+  reserve 36px and show the "Live" label and one `Skeleton` bar (`h-3 w-64`).
+- A valid feed with no items shows `copy.empty` in `text-muted-foreground` with no animation.
+- In wave 1, move the query and last valid feed up to the common owner described in `03` §1.2.
 
 ### 8.2 Swapping in new data without a jump
 
@@ -235,17 +238,16 @@ Keep two pieces of state: `shown` (the items on screen) and `next` (the newest i
 ### 8.3 Moving mode (the marquee)
 
 ```tsx
-<section aria-label={copy.label} className="border-b border-line">
+<section aria-label={copy.label} className="activity-strip border-b border-line" data-paused={paused || undefined}>
   <div className="mx-auto flex h-9 max-w-site items-center gap-3 px-5 sm:px-8">
     <span className="flex shrink-0 items-center gap-1.5 text-xs font-semibold uppercase tracking-wide">
-      <span aria-hidden className="activity-dot size-1.5 rounded-full bg-proved" />
+      <span aria-hidden className="activity-dot activity-dot-moving size-1.5 rounded-full bg-proved" />
       {copy.live}
     </span>
     <div ref={viewport} className="activity-viewport group relative min-w-0 flex-1 overflow-hidden">
       <div
         ref={track}
         className="activity-track flex w-max"
-        data-paused={paused || undefined}
         style={{ "--activity-duration": `${seconds}s` } as React.CSSProperties}
         onAnimationIteration={applyNext}
       >
@@ -273,13 +275,14 @@ Keep two pieces of state: `shown` (the items on screen) and `next` (the newest i
   .activity-track { animation: activity-marquee var(--activity-duration, 60s) linear infinite; }
   .activity-viewport:hover .activity-track,
   .activity-viewport:focus-within .activity-track,
-  .activity-track[data-paused] { animation-play-state: paused; }
+  .activity-strip[data-paused] .activity-track,
+  .activity-strip[data-paused] .activity-dot { animation-play-state: paused; }
   .activity-viewport {
     mask-image: linear-gradient(to right, transparent, black 2rem, black calc(100% - 2rem), transparent);
   }
   [dir="rtl"] .activity-track { animation-direction: reverse; }
   @keyframes activity-dot { 50% { opacity: 0.35; } }
-  .activity-dot { animation: activity-dot 2s ease-in-out infinite; }
+  .activity-dot-moving { animation: activity-dot 2s ease-in-out infinite; }
   @media (prefers-reduced-motion: reduce) {
     .activity-track, .activity-dot { animation: none; }
   }
@@ -292,7 +295,7 @@ Keep two pieces of state: `shown` (the items on screen) and `next` (the newest i
 ### 8.4 Still mode (few items)
 
 If the first list is narrower than the viewport, there is nothing to scroll: render one list, no second copy,
-no animation, no pause button.
+a static dot, and no pause button. The loading and empty states also use a static dot.
 
 ### 8.5 Reduced-motion mode
 
@@ -338,11 +341,13 @@ Cases:
 5. A funded item shows the amount as money.
 6. On `/login` and on `/welcome` nothing renders and no request is made.
 7. A 503 `not_configured` renders nothing.
-8. An error before any data renders nothing; an error after data keeps the data.
+8. An error before any data renders nothing. After data, both an HTTP failure and HTTP 200 with
+   `data.activity: null` and an error at `activity` keep the last valid feed. A later valid empty feed clears it.
 9. Empty `items` shows `copy.empty`.
 10. Loading shows the row (36px reserve) with a skeleton (`loadingView` helper).
 11. Moving mode renders two lists; the second is `aria-hidden` and its links have `tabindex="-1"`.
-12. The pause button toggles `aria-pressed` and `data-paused`, and its label switches pause/play.
+12. The pause button switches its label and `aria-pressed`. The strip's `data-paused` stops both the track
+    and the dot. Verify both animations' play states in a browser.
 13. Reduced motion: one item at a time; after `vi.advanceTimersByTime(6000)` the next item shows; no second list.
 14. New data while moving is not shown until an `animationiteration` event fires on the track; when paused it
     shows at once.

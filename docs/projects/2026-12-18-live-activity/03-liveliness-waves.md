@@ -41,8 +41,11 @@ Then make the two other "x ago" places tick: `modules/queue/lib/pipelines.ts` (`
 - New component `ActivityList` in `modules/activity/components/`, exported from the module's `index.ts`. It shows
   the newest five items as a vertical list (`divide-y divide-line border-y border-line`, one `ActivityItem` per
   row, time on the right).
-- It calls the **same** query with the **same** variables as the strip: `useQuery(ActivityDocument, { limit: 20 }, { poll: 15_000, ttl: "max-age" })`,
-  then `.slice(0, 5)`. Same variables means one cached answer feeds both; the page makes no extra request.
+- Export an `ActivityFeedProvider` and consumer hook from the activity module. Mount the provider in
+  `routes/LangLayout.tsx` around `SiteFrame` and its outlet. It owns the single
+  `useQuery(ActivityDocument, { limit: 20 }, { poll: 15_000, ttl: "max-age" })` call and the field handling
+  from `02` §8.1. Pass null variables and hide the feed on `/login` and `/welcome`. The strip and list use
+  the provider's result; the list takes the first five items. Mounting the list starts no request or timer.
 - New rows slide in? No: new rows get the "new for a moment" treatment from 2.1 (a background that fades out
   over 3 s; under reduced motion a "New" text badge for 10 s instead).
 - Place it in `modules/landing/components/HomeLive.tsx` after the numbers section, with an `h2` from
@@ -50,7 +53,9 @@ Then make the two other "x ago" places tick: `modules/queue/lib/pipelines.ts` (`
   component as a prop from `routes/LandingPage.tsx` (a module never imports another module; the route composes).
 - Loading: five skeleton rows shaped like the real ones (`RankedLoading` in `HomeLive.tsx` is the pattern).
   Off or error: the section hides itself, as the other home sections do.
-- Tests: five rows from twenty items; hides on 503; a new item gets the "new" marker.
+- Tests: five rows from twenty items, hides on an initial 503, and a new item gets the "new" marker.
+  Mount the list after the strip and count requests to verify one initial Activity request and one per
+  polling interval, even if the consumers mount at different times.
 
 ### 1.3 Numbers that move only when they change
 
@@ -67,11 +72,15 @@ Then make the two other "x ago" places tick: `modules/queue/lib/pipelines.ts` (`
   the one big `HomePage` query (it includes up to 1000 catalog rows). **Do not poll that query.** Add a small
   query `modules/landing/graphql/home-stats.graphql`:
   `query HomeStats { stats { problems proposedProblems solvers answers bountyCents } }`, run `npm run codegen`,
-  and in the numbers component show `useHomeStats()` first, then switch to
-  `useQuery(HomeStatsDocument, {}, { poll: 60_000, ttl: "max-age" })` once it is ready. The first poll
-  happens 60 s after load, so the page still makes one request on arrival.
+  and show `useHomeStats()` first. When it returns valid stats, prime `HomeStatsDocument` with those
+  stats and a 60 s TTL if there is no fresh cached answer. Enable the small query only after the cache is
+  ready. Its immediate `useQuery` read then uses the cache. The first scheduled network poll is 60 s later
+  while visible, with the usual refresh when the tab comes back into view. Keep the HomePage stats on
+  screen until valid polled stats arrive.
 - Tests: no animation on first render; on change, after `vi.advanceTimersByTime(600)` the new value shows;
-  reduced motion shows the new value at once.
+  reduced motion shows the new value at once. On a fresh load in a visible tab, assert that HomePage
+  supplies the numbers, that there is no HomeStats request on mount, and that the first HomeStats request
+  happens at the scheduled poll.
 
 ### 1.4 The strip's dot and "Live" label
 
