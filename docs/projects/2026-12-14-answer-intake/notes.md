@@ -394,3 +394,9 @@ Answer intake limits reset hourly and allow 10 submissions for GitHub accounts u
 - `formalize.unreadable` now gives totum's own words for a `ChemError`, and the line for a `SyntaxError`, with
   a hint for those two traps. Other exceptions (internals) keep the plain sentence. At most 480 bytes, as the
   API refuses a checker error over 500. Tests: `UnreadableSaysWhy` in `verifier/test_formalize.py`.
+
+## 2026-12-20 - Review follow-ups
+
+Went through the review feedback on #116 to #143 again. One item on a merged PR was still open: a refusal that
+quotes a counterexample (#140) was returned unbounded, and the API refuses a checker error over 500 bytes.
+`formalize.main` now cuts a refusal to `MAX_ERROR_BYTES`, as it already did for totum's own errors.
