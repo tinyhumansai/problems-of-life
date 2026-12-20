@@ -801,7 +801,16 @@ class Test5Formalization(unittest.TestCase):
         require_docker()
         with tempfile.TemporaryDirectory() as tmp:
             job, result = Path(tmp) / "job.json", Path(tmp) / "result.json"
-            goal = 'x = unknown("x")\n@theorem\ndef positive():\n    return show(x**2 >= 0)\n'
+            goal = '''from totum import *
+mech = use("mechanics")
+m = unknown("m", "kg")
+v = unknown("v", "m/s")
+
+@theorem(example=[m == quantity("2 kg"), v == quantity("3 m/s")])
+def positive():
+    with given(m > 0):
+        return show(mech.kinetic_energy(m, v) >= 0)
+'''
             for program, accepted in ((goal, True), ("import pathlib\n" + goal, False)):
                 with self.subTest(accepted=accepted):
                     job.write_text(json.dumps({"lease": "test", "topic": "physics", "program": program}))
