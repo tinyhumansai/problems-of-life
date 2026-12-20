@@ -1578,6 +1578,23 @@ def goal():
         self.assertEqual(self.render(self.prove(constant)),
                          "goal\n  given: b > 0\n  so: integral(2 du from 0 to b) > 0\n  # Totum open goal v1")
 
+    def test_integral_order_ignores_antiderivative_constants(self) -> None:
+        program = """from totum import *
+a = unknown("a")
+b = unknown("b")
+u = unknown("u")
+@theorem
+def goal():
+    with given(b > 0):
+        first = integral(u, [(u, 1)], by=u, start=0, end=b)
+        second = integral(u, [(u, 1)], by=u, start=a, end=a+b)
+        return show(first + 2 * second > 0)
+"""
+        shifted = program.replace("second = integral(u,", "second = integral(u + 1,")
+        statement = self.render(self.prove(program))
+        self.assertIn("integral(1 du from 0 to b) + 2*integral(1 du from a to a + b)", statement)
+        self.assertEqual(statement, self.render(self.prove(shifted)))
+
     def test_an_integral_of_a_wave_is_not_printed(self) -> None:
         wave = """from totum import *
 t = unknown("t")
