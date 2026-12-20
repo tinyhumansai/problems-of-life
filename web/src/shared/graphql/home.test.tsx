@@ -101,6 +101,10 @@ describe("the home page's helpers", () => {
     await act(async () => finishRefresh(gql({ stats: { solvers: liveUsers } })));
     await settle();
     expect(revisit.container.textContent).toBe("9");
+
+    live.mockImplementationOnce(() => gql({ stats: null }, [[["stats"], "internal"]]));
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(revisit.container.textContent).toBe("9");
     revisit.unmount();
   });
 
