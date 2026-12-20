@@ -209,8 +209,6 @@
 .activity-track {
   animation: activity-marquee var(--activity-duration, 60s) linear infinite;
 }
-.activity-viewport:hover .activity-track,
-.activity-viewport:focus-within .activity-track,
 .activity-track[data-paused] {
   animation-play-state: paused;
 }

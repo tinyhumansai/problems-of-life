@@ -38,3 +38,11 @@ The static site now has its own Nginx image and EKS release workflow. Browser
 requests use the API origin. Nginx includes the API's live problem metadata
 and passes through generated public documents and social cards. The API
 loads persisted operations from its pinned repository snapshot.
+
+## 2026-12-20
+
+The live activity strip treats GraphQL field errors like request errors and
+keeps the last feed after a later error. It applies queued updates when
+scrolling pauses, skips unknown event kinds, and remeasures when its list
+returns after a route or motion preference change. The loading row reserves
+the same height as the strip.

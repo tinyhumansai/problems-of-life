@@ -2,11 +2,12 @@ import { Link } from "react-router";
 import { Badge } from "@/shared/design-system";
 import { type Locale, localePath } from "@/shared/i18n";
 import { ago } from "@/shared/time";
-import { amountText, describe, type ActivityCopy, type ActivityItemData } from "../lib/describe";
+import { amountText, describe, type ActivityCopy, type ActivityItemData, type Described } from "../lib/describe";
 import { fill } from "../lib/fill";
 
 interface ActivityItemProps {
   item: ActivityItemData;
+  sentence?: Described;
   copy: ActivityCopy;
   locale: Locale;
   now: number;
@@ -20,8 +21,7 @@ interface ActivityItemProps {
 }
 
 /** One event: the sentence with its links, a first-proof tag, and how long ago. */
-export function ActivityItem({ item, copy, locale, now, tabbable, layout = "strip", arrived = false, reduced = false }: ActivityItemProps) {
-  const sentence = describe(item, copy, locale);
+export function ActivityItem({ item, copy, locale, now, tabbable, sentence = describe(item, copy, locale), layout = "strip", arrived = false, reduced = false }: ActivityItemProps) {
   if (!sentence) return null;
   const tab = tabbable ? undefined : -1;
   const actor = item.actor ? (
