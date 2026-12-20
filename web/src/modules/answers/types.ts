@@ -164,6 +164,8 @@ export interface LeaderboardRow {
   wallet?: string | null;
   /** The TINY tier threshold they reached, or null. */
   tiny?: number | null;
+  /** Places moved since the first read of today (UTC): positive is up. Null when that read did not rank them. */
+  rankChange?: number | null;
 }
 
 export interface ProblemView {

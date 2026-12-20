@@ -1,6 +1,6 @@
-import { Wallet } from "lucide-react";
+import { ArrowDown, ArrowUp, Wallet } from "lucide-react";
 import { shortAddress } from "@/modules/wallet";
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { Link } from "react-router";
 import { AnimatedNumber, Badge, Skeleton, TableBody, TableCell, TableRow } from "@/shared/design-system";
 import { useArrivals, useReducedMotion } from "@/shared/time";
@@ -17,7 +17,7 @@ import { localePath } from "@/shared/i18n";
 export type LeaderboardSort = "firstProofs" | "points";
 
 interface LeaderboardLiveProps {
-  copy: Pick<Dictionary["leaderboard"], "empty" | "unavailable" | "loading" | "formerName" | "boost" | "tiny" | "wallet" | "starMultiplier" | "pointsBreakdown" | "changed">;
+  copy: Pick<Dictionary["leaderboard"], "empty" | "unavailable" | "loading" | "formerName" | "boost" | "tiny" | "wallet" | "starMultiplier" | "pointsBreakdown" | "changed" | "rankUp" | "rankDown">;
   columns: number;
   state: State;
   locale: string;
@@ -64,16 +64,18 @@ export function LeaderboardLive({ copy, columns, state, locale, scope = "" }: Le
   const keyOf = (row: LeaderboardResponse["rows"][number]) => `${row.githubId}:${row.points ?? ""}`;
   const arrived = useArrivals(state.kind === "ready" ? state.data.rows.map(keyOf) : null, undefined, scope);
   const reduced = useReducedMotion();
+  const body = useRef<HTMLTableSectionElement>(null);
+  useFlip(body, state.kind === "ready" ? state.data.rows.map((r) => r.githubId).join(",") : "", reduced);
   const message = (text: string) => (
     <TableRow className="hover:bg-transparent">
       <TableCell colSpan={columns} className="py-10 ps-0 whitespace-normal text-muted-foreground">{text}</TableCell>
     </TableRow>
   );
-  const body = "[&_tr:last-child]:border-b";
+  const bodyClass = "[&_tr:last-child]:border-b";
 
-  if (state.kind === "loading") return <LoadingRows label={copy.loading} className={body} />;
-  if (state.kind === "unavailable") return <TableBody className={body}>{message(copy.unavailable)}</TableBody>;
-  if (!state.data.rows.length) return <TableBody className={body}>{message(copy.empty)}</TableBody>;
+  if (state.kind === "loading") return <LoadingRows label={copy.loading} className={bodyClass} />;
+  if (state.kind === "unavailable") return <TableBody className={bodyClass}>{message(copy.unavailable)}</TableBody>;
+  if (!state.data.rows.length) return <TableBody className={bodyClass}>{message(copy.empty)}</TableBody>;
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   const breakdown = (row: LeaderboardResponse["rows"][number]) =>
     copy.pointsBreakdown
@@ -82,10 +84,13 @@ export function LeaderboardLive({ copy, columns, state, locale, scope = "" }: Le
       .replace("{contribution}", number.format(row.contributionPoints ?? 0))
       .replace("{deductions}", number.format(row.pointDeductions ?? 0));
   return (
-    <TableBody className={body}>
+    <TableBody ref={body} className={bodyClass}>
       {state.data.rows.map((row) => (
         <TableRow key={row.githubId} data-github-id={row.githubId} className={`hover:bg-transparent ${arrived.has(keyOf(row)) ? "arrived" : ""}`}>
-          <TableCell className="py-3 ps-0 pe-4 font-mono">{row.rank}</TableCell>
+          <TableCell className="py-3 ps-0 pe-4 font-mono whitespace-nowrap">
+            {row.rank}
+            <RankMove change={row.rankChange} copy={copy} />
+          </TableCell>
           <TableCell className="py-3 pe-4 font-mono">
             <Link to={localePath(locale, `/u/${encodeURIComponent(row.handle)}`)} className="underline-offset-4 hover:underline">{row.handle}</Link>
             {row.renamed ? <span className="ms-2 font-sans text-muted-foreground">{copy.formerName}</span> : null}
@@ -116,6 +121,48 @@ export function LeaderboardLive({ copy, columns, state, locale, scope = "" }: Le
       ))}
     </TableBody>
   );
+}
+
+/** "▲ 3" beside a rank that moved today, with the words for screen readers. Nothing when it did not move or is unknown. */
+function RankMove({ change, copy }: { change: number | null | undefined; copy: Pick<Dictionary["leaderboard"], "rankUp" | "rankDown"> }) {
+  if (!change) return null;
+  const up = change > 0;
+  const label = (up ? copy.rankUp : copy.rankDown).replace("{count}", String(Math.abs(change)));
+  const Icon = up ? ArrowUp : ArrowDown;
+  return (
+    <span title={label} className={`ms-2 inline-flex items-center gap-0.5 font-sans text-xs ${up ? "text-proved" : "text-muted-foreground"}`} data-rank-change={change}>
+      <Icon aria-hidden className="size-3" />
+      <span aria-hidden>{Math.abs(change)}</span>
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+/**
+ * Rows that change place slide from where they were (FLIP: measure, move back, let go). Rows are found by
+ * `data-github-id`; `order` is their ids in order, so it runs only when the order changed. None under
+ * reduced motion: the rows are simply in their new place.
+ */
+function useFlip(body: React.RefObject<HTMLTableSectionElement | null>, order: string, reduced: boolean) {
+  const last = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const rows = [...(body.current?.querySelectorAll<HTMLElement>("tr[data-github-id]") ?? [])];
+    const before = last.current;
+    const now = new Map(rows.map((r) => [r.dataset.githubId!, r.getBoundingClientRect().top]));
+    last.current = now;
+    if (reduced || before.size === 0) return;
+    for (const row of rows) {
+      const was = before.get(row.dataset.githubId!);
+      const delta = was === undefined ? 0 : was - now.get(row.dataset.githubId!)!;
+      if (!delta) continue;
+      row.style.transition = "none";
+      row.style.transform = `translateY(${delta}px)`;
+      requestAnimationFrame(() => {
+        row.style.transition = "transform 400ms ease-out";
+        row.style.transform = "";
+      });
+    }
+  }, [body, order, reduced]);
 }
 
 /**

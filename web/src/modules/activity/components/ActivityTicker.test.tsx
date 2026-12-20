@@ -17,7 +17,8 @@ const item = (over: Record<string, unknown> = {}) => ({
   count: 1, countAtLeast: false, firstProof: false, byPipeline: false, amountCents: null, ...over,
 });
 
-const feed = (items: unknown[]) => ({ "GQL Activity": () => gql({ activity: { generatedAt: new Date().toISOString(), items } }) });
+const noneWaiting = { proposals: 0, formalizations: 0, answers: 0, total: 0, atLeast: false };
+const feed = (items: unknown[], waiting: unknown = noneWaiting) => ({ "GQL Activity": () => gql({ activity: { generatedAt: new Date().toISOString(), waiting, items } }) });
 
 /** Lets the strip measure itself (it does so in an animation frame). */
 async function measured(): Promise<void> {
@@ -42,6 +43,25 @@ function stubReducedMotion(reduce: boolean) {
 }
 
 describe("ActivityTicker", () => {
+  it("says how many wait in the queue, linked to it, with a plus when the count is a floor", async () => {
+    stubReducedMotion(false);
+    const seen = (c: Element) => {
+      const link = c.querySelector("a[data-waiting]")!.cloneNode(true) as Element;
+      link.querySelectorAll(".sr-only").forEach((n) => n.remove());
+      return link.textContent;
+    };
+    vi.stubGlobal("fetch", fakeApi(feed([item()], { proposals: 5, formalizations: 2, answers: 5, total: 12, atLeast: false })));
+    const first = await render(<ActivityTicker copy={en.activity} locale="en" />, "/");
+    await settle();
+    expect(seen(first.container)).toBe("12 in the queue");
+    expect(first.container.querySelector("a[data-waiting]")?.getAttribute("href")).toBe("/queue");
+    first.unmount();
+    vi.stubGlobal("fetch", fakeApi(feed([item()], { proposals: 200, formalizations: 0, answers: 0, total: 200, atLeast: true })));
+    const second = await render(<ActivityTicker copy={en.activity} locale="en" />, "/problems");
+    await settle();
+    expect(seen(second.container)).toBe("200+ in the queue");
+  });
+
   it("shows each item as a sentence with links to the person and the problem", async () => {
     vi.stubGlobal("fetch", fakeApi(feed([item()])));
     const { container } = await render(<ActivityTicker copy={en.activity} locale="en" />, "/problems");

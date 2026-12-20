@@ -14,6 +14,7 @@ export function profileFromGraph(user: GraphProfile): Profile {
     scoringVersion: opt(user.scoringVersion),
     achievements: (user.achievements ?? []).map((a) => ({ ...a, id: a.id as AchievementId, kind: a.kind === "trophy" ? "trophy" : "badge", tiers: a.tiers ?? [] })),
     proved: (user.proved ?? []).map((p) => ({ ...p, credit: p.credit as Credit })),
+    activityDays: user.activityDays ?? [],
     recent: (user.recent ?? []).map((r) => ({ ...r, credit: r.credit as Credit, status: r.status as Profile["recent"][number]["status"] })),
   };
 }

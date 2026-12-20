@@ -13,6 +13,7 @@ import { orderAchievements, shareUrl } from "../lib/profile";
 import { shareLabels } from "../lib/share-labels";
 import type { Profile, ProfileStats } from "../types";
 import { AchievementCard } from "./AchievementCard";
+import { ActivityGrid } from "./ActivityGrid";
 import { XShareDialog } from "./XShareDialog";
 import { localePath } from "@/shared/i18n";
 
@@ -112,6 +113,8 @@ export function ProfileView({ profile: p, dict, locale, own }: ProfileViewProps)
             ))}
         </dl>
       </section>
+
+      <ActivityGrid days={p.activityDays ?? []} copy={copy.activity} locale={locale} />
 
       <section className="mt-14">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

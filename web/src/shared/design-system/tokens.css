@@ -21,6 +21,13 @@
   --litmus-soft: #2a2038;
   --proved: #7ea2ff;
   --proved-soft: #1a2547;
+  /* The profile's activity grid, none to most, in five steps of proved blue. Each step is also in the
+     square's title and the grid's summary, so colour is never the only signal. */
+  --activity-0: #221e2c;
+  --activity-1: #1f2d5c;
+  --activity-2: #2c4a9a;
+  --activity-3: #4f74d6;
+  --activity-4: #7ea2ff;
   --refuted: #ff7e86;
   --refuted-soft: #3d1a20;
   --focus: #b48ce0;
@@ -87,6 +94,11 @@
   --litmus-soft: #efe7f7;
   --proved: #2457cf;
   --proved-soft: #e5ecfc;
+  --activity-0: #eeebf3;
+  --activity-1: #c8d6f8;
+  --activity-2: #8eaaf0;
+  --activity-3: #4d78e0;
+  --activity-4: #2457cf;
   --refuted: #cc2f3a;
   --refuted-soft: #fce6e7;
   --focus: #7a4ea8;
