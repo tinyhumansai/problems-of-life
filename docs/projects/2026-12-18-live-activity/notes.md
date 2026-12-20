@@ -102,7 +102,7 @@ a separate activity page (the `/queue` page is the full list), and personal feed
   | 4 | problems-of-life #128 (on #126) | `feat/site-alive-wave-1` | Home "Latest", live numbers, ticking times |
   | 5 | problems-of-life #129 (on #128) | `feat/site-alive-wave-2` | New and changed rows marked: answers, queue, leaderboard; "New this week" |
   | 6 | problems-of-life #130 (on #129) | `feat/site-alive-wave-3` | Queue count in the strip, rank moves, profile activity grid |
-  | 7 | backend gitlink PR | — | Pin the final site SHA, then deploy and verify the API |
+  | 7 | backend gitlink PR | — | Pin the site SHA containing the strip and all waves, then deploy and verify the API |
   | 8 | deploy-site | — | Approve the held run for the verified site SHA |
   | — | this PR, #127 | `docs/live-activity-plan` | These docs |
 

@@ -68,9 +68,12 @@ Release the strip and waves 1–3 together so each site's queries and fields are
    Let any run that already passed the gate finish before starting. Keep the hold through step 5.
 2. **Merge backend #82, then #85.** Retarget #85 to backend `main` after #82 lands and make sure it contains
    #82's changes. These supply the feed, waiting count, rank change and profile activity fields.
-3. **Merge site #126, #128, #129 and #130 in that order.** After each parent lands, retarget the next PR to
-   `main` and check that its diff contains only that wave's changes. Record the final merged site SHA.
-   Keep each push-triggered production run on hold.
+3. **Bring the strip and waves 1–3 onto site `main` in dependency order.** Review the diffs for #126,
+   #128, #129 and #130. A merge into a feature branch still needs to reach `main`. Compare each wave's
+   changes with the branch being released, including closed PRs and squash merges. Retarget open stacked
+   PRs after their parents land, and open a follow-up for any missing changes from closed PRs. Verify that
+   all four sets of changes are present on `main`, then record the final site SHA. Keep each push-triggered
+   production run on hold.
 4. **Advance the backend gitlink to the final site SHA.** Open and merge the backend gitlink PR on top of
    #82 and #85, then rebuild and deploy that API image. Keep any persisted IDs used by the currently
    served site available through the switch. If the new manifest removed or replaced one of those IDs,
@@ -91,8 +94,8 @@ For a production rollback, hold or cancel queued site deployments and roll the s
 known-good image. Keep the API fields and IDs that image uses available and verify its persisted requests
 and affected pages. Roll back the API only if the site version now serving can use that API image.
 
-If reverting on `main`, revert merged site changes in reverse dependency order, from #130 through #129
-and #128 before reverting #126. Hold the automatic deploys until the final rollback SHA is ready.
+If reverting on `main`, revert the commits that actually landed there. Revert a combined release as one
+change. For separate commits, revert the waves in reverse dependency order before reverting the strip. Hold the automatic deploys until the final rollback SHA is ready.
 Verify its persisted IDs on the API and deploy that SHA. The backend fields can stay.
 
 ## 5. Acceptance list (tick every line before calling it done)
