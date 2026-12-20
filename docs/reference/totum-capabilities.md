@@ -53,7 +53,7 @@ program that shares no code with the prover checks the proof file.
 
 ## Domains in the library
 
-215 programs. `find_laws` finds the ones that bear on a question; `totum_library` shows one with its
+309 programs. `find_laws` finds the ones that bear on a question; `totum_library` shows one with its
 laws and ranges.
 
 | Domain | totum can state | Library programs (examples) | Out of reach |
