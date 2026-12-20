@@ -29,7 +29,7 @@ missing and what nobody knows.
 ## What "checked" means here
 
 `check_claim` returns `passed` only when totum ran the program and every claim in it held. The
-program is the claim: anyone can run it again with `uvx totum@0.6.0 <file>`. A pass says what it
+program is the claim: anyone can run it again with `uvx totum@0.10.0 <file>`. A pass says what it
 rests on (its own numbers, a library law, assumptions). A refutation counts as much as a proof.
 
 Papers, trials and pages found by `search_literature` are **sourced**: someone published them. They
