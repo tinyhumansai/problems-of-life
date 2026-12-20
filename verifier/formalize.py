@@ -504,10 +504,22 @@ def parse(program):
     require(nodes and isinstance(nodes[-1], ast.FunctionDef), "Finish with one @theorem.")
     theorem = nodes.pop()
     params = theorem.args
+    decorator = theorem.decorator_list[0] if len(theorem.decorator_list) == 1 else None
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
     require(THEOREM_NAME.fullmatch(theorem.name) and not (params.posonlyargs or params.args or params.kwonlyargs
             or params.vararg or params.kwarg or theorem.returns or theorem.type_params)
-            and len(theorem.decorator_list) == 1 and isinstance(theorem.decorator_list[0], ast.Name)
-            and theorem.decorator_list[0].id == "theorem", "Declare one plain @theorem function with no parameters.")
+            and isinstance(target, ast.Name) and target.id == "theorem",
+            "Declare one plain @theorem function with no parameters.")
+    # As in totum 0.10, @theorem(example=[x == 2, ...]) gives one exact instance, which totum checks against the
+    # assumptions and the goal even while the goal is unproved.
+    instance = []
+    if isinstance(decorator, ast.Call):
+        require(not decorator.args and len(decorator.keywords) == 1 and decorator.keywords[0].arg == "example",
+                "Give @theorem only example=[...], as @theorem(example=[x == 2, y == 1]).")
+        listed = decorator.keywords[0].value
+        require(isinstance(listed, (ast.List, ast.Tuple)) and listed.elts,
+                "Give the theorem example as a list such as @theorem(example=[x == 2, y == 1]).")
+        instance = listed.elts
     definitions = {}
     body = theorem.body[:]
     if body and is_docstring(body[0]):
@@ -551,7 +563,7 @@ def parse(program):
     calls = returned.values if isinstance(returned, ast.BoolOp) and isinstance(returned.op, ast.And) else [returned]
     require(all(isinstance(c, ast.Call) for c in calls), "Return the formal goal directly from the theorem.")
     require(len(calls) <= MAX_GOALS, f"State at most {MAX_GOALS} goals.")
-    return theorem.name, nodes, local, definitions, assumptions, example, returned, calls
+    return theorem.name, nodes, local, definitions, assumptions, example, instance, returned, calls
 
 
 def dependencies(nodes, definitions):
@@ -578,15 +590,15 @@ def uses_library(node, definitions, program, functions):
 
 def check(program, topic):
     program = read(program)
-    theorem, nodes, local, definitions, assumptions, example, returned, calls = parse(program)
+    theorem, nodes, local, definitions, assumptions, example, instance, returned, calls = parse(program)
     require_readable_strings(program)
     require(all(isinstance(call.func, ast.Name) and call.func.id in ("show","lasts","happens","joined","reaches","tells")
                 for call in calls), "State the goal with show, lasts, happens, joined, reaches or tells.")
-    needed = {ref.id for ref in dependencies([*assumptions, *example, *calls], definitions)
+    needed = {ref.id for ref in dependencies([*assumptions, *example, *instance, *calls], definitions)
               if isinstance(ref, ast.Name) and ref.id in definitions}
     require(needed == definitions.keys(), "Remove unused model definitions.")
     model = Goal(definitions)
-    parts = evaluate(model, nodes, local, assumptions, calls, example)
+    parts = evaluate(model, nodes, local, assumptions, calls, example, instance=instance)
     statements = [canonical_goal(theorem, data) for data in parts]
     require(all(s is not None for s in statements), "Use supported exact formulas in the open goal.")
     require(len(set(statements)) == len(statements), "State each goal once.")
@@ -767,7 +779,7 @@ def kept_starter(program, goal, comment):
             f"{docstring}{body}{text[body_end:].rstrip()}\n\n\n{ending(theorem.name, goal)}")
 
 
-def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=True):
+def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=True, instance=()):
     """The statement data of each goal in calls, all under the same assumptions and definitions.
 
     The examples are read and checked once, on the model as written. The astronomy check evaluates a
@@ -785,6 +797,7 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
     # Read before the check below: given runs before the theorem's own lines, so its example
     # cannot use a name defined there either.
     named = read_example(model, example) if check_example else []
+    exact_case = read_example(model, instance) if check_example else []
     require(all(node.targets[0].id not in model.values for node in local),
             "Define assumptions and the example using the model variables above the theorem.")
     require(all(prover._is_defined(c.of) for c in given), "Give assumptions that are defined.")
@@ -797,6 +810,11 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
         prover._now.given.extend(given)
         try:
             table, data, kind = goal_data(model, call, given)
+            if exact_case and kind == "show":
+                # The check totum's theorem(example=...) makes: the case meets the assumptions, then the goal holds.
+                matched, failure = prover._instance_counterexample(exact_case, given, data["always"])
+                require(matched, "The theorem example does not meet every assumption in given.")
+                require(failure is None, f"The theorem example is a counterexample to the goal: {failure}.")
             own = next((kw.value for kw in call.keywords if kw.arg == "example"), None)
             if own is not None and check_example:
                 require(isinstance(own, (ast.List, ast.Tuple)) and own.elts,
