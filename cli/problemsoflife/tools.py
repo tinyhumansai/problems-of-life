@@ -22,7 +22,7 @@ from . import catalog, literature, net, notebook, sandbox, search, totum_docs
 from ._pol import pol
 
 TOOLS: list[dict] = []
-THEOREM_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")
+THEOREM_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,79}")
 
 
 def tool(name: str, title: str, description: str, properties: dict, required: list[str] | None = None, *,
@@ -108,6 +108,13 @@ def t_search(query: str, scopes: list[str] | None = None, most: int = 15) -> dic
     chosen = set(scopes or SCOPES)
     trouble: dict = {}
     entries = [e for e in catalog.entries() if KIND_SCOPE.get(e["kind"]) in chosen - {"problems"}]
+    if "totum_library" in chosen:
+        mapped = catalog.programs()
+        entries.extend(
+            {"kind": "totum_library", "id": name, "title": name.replace("_", " "), "weight": 2,
+             "place": "totum library", "status": "", "next": "totum_library"}
+            for name in totum_docs.pin().get("library", {}) if name not in mapped
+        )
     if "totum_docs" in chosen:
         docs, failed = totum_docs.entries()
         entries += docs
@@ -215,7 +222,7 @@ def t_check_claim(program: str, name: str = "claim", goal: str | None = None, cl
 @tool("life_templates", "Life questions, worked as claims",
       "Questions from everyday life (alcohol, nicotine, how long a drug lasts, radiation dose, vaccines in the cold "
       "chain, how deep oxygen reaches…), each shown as the chemistry or physics claim under it, the totum programs it "
-      "needs, and what a pass would not show. Some come with a worked_program that totum 0.6.0 passed: adapt it to "
+      "needs, and what a pass would not show. Some come with a worked_program that totum 0.11.0 passed: adapt it to "
       "the person's numbers and run check_claim. Use one as the start of a health or life answer.",
       {"query": S})
 def t_life_templates(query: str = "") -> dict:
@@ -524,7 +531,7 @@ def t_draft_problem(id: str, title: str, topic: str, theorem: str, program: str,
     if not pol.PROBLEM_ID.fullmatch(id):
         return {"error": "The id is lowercase letters, digits and hyphens, up to 63 characters."}
     if not THEOREM_NAME.fullmatch(theorem):
-        return {"error": "The theorem's name is letters, digits and _, starting with a letter, at most 40 characters "
+        return {"error": "The theorem's name is letters, digits and _, starting with a letter, at most 80 characters "
                          "(the judges refuse any other)."}
     if "sorry(" not in program or f"def {theorem}" not in program:
         return {"error": f"The program must define the theorem {theorem} and leave its proof as sorry(\"…\")."}

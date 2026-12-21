@@ -48,6 +48,33 @@ describe("ActivityList", () => {
     expect(rows(container).some((r) => r.classList.contains("arrived"))).toBe(false);
   });
 
+  it("skips unsupported events before selecting the newest five", async () => {
+    const unknown = Array.from({ length: 5 }, (_, i) => ({ ...item(i), kind: "future-kind" }));
+    const known = [item(5), item(6)];
+    vi.stubGlobal("fetch", fakeApi({ "GQL Activity": () => gql(answer([...unknown, ...known])) }));
+    const { container } = await render(<ActivityList copy={en.activity} locale="en" />);
+    await settle();
+    expect(rows(container).map((row) => row.getAttribute("data-activity"))).toEqual(known.map(({ id }) => id));
+
+    await act(async () => graphql.prime(ActivityDocument, feedVariables, answer(unknown)));
+    expect(rows(container)).toHaveLength(0);
+    expect(container.textContent).toContain(en.activity.empty);
+  });
+
+  it("keeps the last rows on a partial GraphQL error and accepts the next successful response", async () => {
+    const fetch = fakeApi({ "GQL Activity": () => gql(answer([item(2)])) });
+    vi.stubGlobal("fetch", fetch);
+    const { container } = await render(<ActivityList copy={en.activity} locale="en" />);
+    await settle();
+
+    fetch.mockImplementationOnce(() => Promise.resolve(gql({ activity: null }, [[["activity"], "internal"]])));
+    await act(async () => graphql.request(ActivityDocument, feedVariables, { fresh: true }));
+    expect(rows(container)[0].textContent).toContain("Problem 2");
+
+    await act(async () => graphql.prime(ActivityDocument, feedVariables, answer([item(1)])));
+    expect(rows(container)[0].textContent).toContain("Problem 1");
+  });
+
   it("marks an event that arrives while the page is open", async () => {
     stubReducedMotion(false);
     vi.stubGlobal("fetch", fakeApi({ "GQL Activity": () => gql(answer([item(2), item(3)])) }));

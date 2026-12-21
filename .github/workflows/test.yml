@@ -112,19 +112,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.judge == 'true'
-    timeout-minutes: 20
+    # Totum checks the library and its dependencies from scratch on a cold runner.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: The pin is the PyPI release the docs name (verifier/totum-version.txt)
-        # The docs and the site say `pip install totum==<version>`. That is the same code as the pin only
-        # when the pinned commit is the tag v<version>.
-        run: |
-          version=$(cat verifier/totum-version.txt)
-          commit=$(cat verifier/totum.txt); commit=${commit##*@}
-          tagged=$(git ls-remote https://github.com/tinyhumansai/totum "refs/tags/v$version^{}" | cut -f1)
-          [ "$tagged" = "$commit" ] || { echo "the pin $commit is not totum v$version (${tagged:-no such tag})" >&2; exit 1; }
       - name: Install totum
         # Downloads fail now and then: try three times.
         run: |
@@ -139,10 +132,20 @@ jobs:
           ~/.venvs/pol-totum/bin/python verifier/test_statement_difference.py
       - name: Formalizations
         run: |
-          ~/.venvs/pol-totum/bin/python verifier/test_formalize.py
+          ~/.venvs/pol-totum/bin/python -u verifier/test_formalize.py -v
       - name: pol CLI
         # With the pinned totum, so the real check in the tests runs instead of being skipped.
         run: POL_TEST_PYTHON="$HOME/.venvs/pol-totum/bin/python" python3 cli/test_pol.py
+      - name: The pin is the PyPI release the docs name (verifier/totum-version.txt)
+        # The docs and the site say `pip install totum==<version>`. That is the same code as the pin only
+        # when the pinned commit is the tag v<version>. It comes last, and runs even when a test failed, so
+        # that a pin ahead of the release does not hide what the tests say.
+        if: ${{ !cancelled() }}
+        run: |
+          version=$(cat verifier/totum-version.txt)
+          commit=$(cat verifier/totum.txt); commit=${commit##*@}
+          tagged=$(git ls-remote https://github.com/tinyhumansai/totum "refs/tags/v$version^{}" | cut -f1)
+          [ "$tagged" = "$commit" ] || { echo "the pin $commit is not totum v$version (${tagged:-no such tag})" >&2; exit 1; }
 
   toolkit:
     runs-on: ubuntu-latest

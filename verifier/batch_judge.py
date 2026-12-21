@@ -72,18 +72,26 @@ MAX_TEXT_CHARS = 50_000
 # A name that certificates.py prints as it is must be plain, so that it cannot pass for statement text.
 PLAIN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?: [A-Za-z0-9_]+)*")
 MAX_NAME_CHARS = 40
+MAX_THEOREM_NAME_CHARS = 80  # a theorem name may be longer than an unknown's (#88)
 # The steps that name another statement by its number, and how long each is: ["use", statement,
 # which, into, given, bounds] and ["kept", statement, which, at, names, given, each]. A link of
 # `joined`, {"statement": statement, ...}, names one too.
 NAMING_STEPS = {"use": 6, "kept": 7}
-# Every step of the totum versions this file was checked against (e39362c, 50ac9f0 and 3ae335d).
-# 3ae335d added `window`, which compares two integrals (atoms) and names no statement.
+# Every step of the totum versions this file was checked against (e39362c, 50ac9f0, 3ae335d, f9e66d0 and f680444).
+# 3ae335d added `window`, which compares two integrals (atoms) and names no statement. f9e66d0 (0.10.0) added
+# below, between_bound, box_bound, box_equation, complex_gamma_equation, complex_gamma_value, exp_midpoint,
+# exp_quadratic, exp_strict, gamma_positive, gamma_prime_sign, log_enclosure and pi_positive. Each takes atom
+# numbers, coordinates, sides or the number of a fact in its own proof (`why`, `reasons`), and none a statement
+# (certificates.py: only _use and _keep read self.statements). f680444 (0.11.0) added no step.
 # test_batch_judge.py fails if the installed totum has another: it might name a statement.
 KNOWN_STEPS = {
     "above", "absurd", "equal", "exists", "exp", "exp_add", "exp_bound", "exp_log", "exp_mono",
     "exp_zero", "factors", "floor", "given", "import", "increases", "integral", "kept", "least",
     "log_bound", "log_exp", "log_mono", "lower", "moving", "multiple", "nonzero", "square", "sum",
     "use", "whole", "window",
+    "below", "between_bound", "box_bound", "box_equation", "complex_gamma_equation", "complex_gamma_value",
+    "exp_midpoint", "exp_quadratic", "exp_strict", "gamma_positive", "gamma_prime_sign", "log_enclosure",
+    "pi_positive",
 }
 
 RESULTS = ("proved", "not_proved", "infra_error")
@@ -471,11 +479,12 @@ def distrust(name: str, data: dict, theorem: dict, shown: list[list[str]]) -> st
       never have the same name.
     - No line has a control character, such as a line break.
     - Each statement the theorem shows or builds on concludes something: a claim in `always` or in
-      `goal`, which is where every rule of certificates.py keeps what it shows.
+      `goal`, which is where every rule of certificates.py but one keeps what it shows. "tells" keeps
+      it in `endings`, the answers that a method may give.
     """
     statements = data["statements"]
-    if not is_plain(name):
-        return not_plain(f"the theorem is named {name!r:.60}")
+    if not is_plain(name, MAX_THEOREM_NAME_CHARS):
+        return not_plain(f"the theorem is named {name!r:.100}", MAX_THEOREM_NAME_CHARS)
     for number in theorem["shows"]:
         seen: set[str] = set()
         for atom in statements[number]["atoms"]:
@@ -491,20 +500,20 @@ def distrust(name: str, data: dict, theorem: dict, shown: list[list[str]]) -> st
         return "The certificate's statement has a control character in a line, so it cannot be trusted."
     for number in closure(data, theorem):
         statement = statements[number]
-        if not (has_claims(statement, "always") or has_claims(statement, "goal")):
+        if not (has_claims(statement, "always") or has_claims(statement, "goal") or tells_something(statement)):
             return f"The certificate has a statement that concludes nothing: a {statement['rule']} statement with no claim."
     return None
 
 
-def not_plain(what: str) -> str:
+def not_plain(what: str, most: int = MAX_NAME_CHARS) -> str:
     return (
         f"The certificate uses a name that is not plain text, so its statement cannot be trusted: {what}. "
-        f"A name has letters, digits and _, single spaces between words, and at most {MAX_NAME_CHARS} characters."
+        f"A name has letters, digits and _, single spaces between words, and at most {most} characters."
     )
 
 
-def is_plain(name: object) -> bool:
-    return isinstance(name, str) and len(name) <= MAX_NAME_CHARS and PLAIN_NAME.fullmatch(name) is not None
+def is_plain(name: object, most: int = MAX_NAME_CHARS) -> bool:
+    return isinstance(name, str) and len(name) <= most and PLAIN_NAME.fullmatch(name) is not None
 
 
 def printed_name(atom: object) -> object:
@@ -519,6 +528,23 @@ def printed_name(atom: object) -> object:
 
 def has_claims(statement: dict, word: str) -> bool:
     return isinstance(statement.get(word), list) and len(statement[word]) > 0
+
+
+def tells_something(statement: dict) -> bool:
+    """Whether this is a `tells` statement in which each answer says something."""
+    endings = statement.get("endings")
+    return (
+        statement.get("rule") == "tells"
+        and isinstance(endings, list)
+        and bool(endings)
+        and all(
+            isinstance(one, dict)
+            and isinstance(one.get("says"), list)
+            and bool(one["says"])
+            and all(has_claims(part, "goal") or has_claims(part, "always") for part in one["says"])
+            for one in endings
+        )
+    )
 
 
 def closure(data: dict, theorem: dict) -> list[int]:

@@ -6,6 +6,7 @@ import { click, fakeApi, gql, json, neverAnswers, render, settle } from "@/share
 import { ActivityTicker } from "./ActivityTicker";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   document.body.innerHTML = "";
@@ -144,6 +145,16 @@ describe("ActivityTicker", () => {
     expect(container.querySelector("section")).toBeNull();
   });
 
+  it("hides the loading strip after a GraphQL field error", async () => {
+    vi.stubGlobal("fetch", fakeApi({
+      "GQL Activity": () => gql({ activity: null }, [[["activity"], "internal"]]),
+    }));
+    const { container, unmount } = await render(<ActivityTicker copy={en.activity} locale="en" />);
+    await settle();
+    expect(strip(container)).toBeNull();
+    unmount();
+  });
+
   it("does not announce itself to screen readers, and labels its region", async () => {
     vi.stubGlobal("fetch", fakeApi(feed([item()])));
     const { container } = await render(<ActivityTicker copy={en.activity} locale="en" />, "/");
@@ -181,11 +192,110 @@ describe("ActivityTicker", () => {
     expect(container.querySelector(".activity-track")?.getAttribute("data-paused")).toBe("true");
   });
 
+  it.each(["button", "hover", "focus"])("applies queued and incoming updates during a %s pause", async (pause) => {
+    stubWidths();
+    stubReducedMotion(false);
+    let items = [item()];
+    const fetch = fakeApi({ "GQL Activity": () => feed(items)["GQL Activity"]() });
+    vi.stubGlobal("fetch", fetch);
+    const { container, unmount } = await render(<ActivityTicker copy={en.activity} locale="en" />);
+    await settle();
+    await measured();
+
+    const poll = async (title: string) => {
+      items = [item({ subject: { kind: "problem", id: "kepler", title } })];
+      await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+      await settle();
+    };
+    const section = strip(container)!;
+    const button = section.querySelector("button")!;
+    await poll("Queued");
+    expect(section.textContent).not.toContain("Queued");
+
+    const link = section.querySelector<HTMLElement>(".activity-track a")!;
+    if (pause === "button") await click(button);
+    if (pause === "hover") act(() => section.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    if (pause === "focus") act(() => link.focus());
+    expect(section.querySelector(".activity-track")?.getAttribute("data-paused")).toBe("true");
+    expect(section.textContent).toContain("Queued");
+
+    await poll("While paused");
+    expect(section.textContent).toContain("While paused");
+    if (pause === "button") await click(button);
+    if (pause === "hover") act(() => section.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
+    if (pause === "focus") act(() => link.blur());
+    expect(section.querySelector(".activity-track")?.getAttribute("data-paused")).toBeNull();
+    expect(section.textContent).toContain("While paused");
+    unmount();
+  });
+
+  it("resumes scrolling after a feed update removes the focused row", async () => {
+    stubWidths();
+    let items = [item()];
+    vi.stubGlobal("fetch", fakeApi({ "GQL Activity": () => feed(items)["GQL Activity"]() }));
+    const { container, unmount } = await render(<ActivityTicker copy={en.activity} locale="en" />);
+    await settle();
+    await measured();
+    act(() => container.querySelector<HTMLElement>(".activity-track a")!.focus());
+    expect(container.querySelector(".activity-track")?.getAttribute("data-paused")).toBe("true");
+
+    items = [item({ id: "replacement" })];
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await settle();
+    await measured();
+    expect(document.activeElement).toBe(document.body);
+    expect(container.querySelector(".activity-track")?.getAttribute("data-paused")).toBeNull();
+    unmount();
+  });
+
+  it("takes new items immediately after an unsupported-only feed", async () => {
+    stubWidths();
+    let items = [item()];
+    vi.stubGlobal("fetch", fakeApi({ "GQL Activity": () => feed(items)["GQL Activity"]() }));
+    const { container, unmount } = await render(<ActivityTicker copy={en.activity} locale="en" />);
+    await settle();
+    await measured();
+    const section = strip(container)!;
+    expect(section.querySelector(".activity-track")).not.toBeNull();
+
+    items = [item({ kind: "future-kind" })];
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await settle();
+    act(() => section.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    act(() => section.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
+    expect(strip(container)?.textContent).toContain(en.activity.empty);
+    expect(container.querySelector(".activity-track")).toBeNull();
+
+    items = [item({ subject: { kind: "problem", id: "orbit", title: "Orbit" } })];
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await settle();
+    expect(strip(container)?.textContent).toContain("Orbit");
+    unmount();
+  });
+
+  it("remeasures when reduced motion is disabled", async () => {
+    stubWidths();
+    const media = Object.assign(new EventTarget(), { matches: true });
+    vi.stubGlobal("matchMedia", () => media);
+    vi.stubGlobal("fetch", fakeApi(feed([item()])));
+    const { container, unmount } = await render(<ActivityTicker copy={en.activity} locale="en" />);
+    await settle();
+    expect(container.querySelector(".activity-track")).toBeNull();
+    await act(async () => {
+      media.matches = false;
+      media.dispatchEvent(new Event("change"));
+    });
+    await measured();
+    expect(container.querySelector(".activity-track")).not.toBeNull();
+    unmount();
+  });
+
   it("with reduced motion, shows one item and moves to the next every six seconds", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     stubReducedMotion(true);
     vi.stubGlobal("fetch", fakeApi(feed([
       item({ subject: { kind: "problem", id: "kepler", title: "First" } }),
+      item({ id: "new", kind: "future-kind" }),
       item({ id: "b", subject: { kind: "problem", id: "orbit", title: "Second" } }),
     ])));
     const { container } = await render(<ActivityTicker copy={en.activity} locale="en" />, "/");

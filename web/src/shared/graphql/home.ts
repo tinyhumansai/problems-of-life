@@ -95,11 +95,8 @@ export function useLiveHomeStats(): Loaded<HomeStats> {
   const first = useHomeStats();
   const ready = first.kind === "ready";
   // Seed HomeStats with HomePage's numbers once, so its first ask is answered from the cache.
-  if (ready && !graphql.peek(HomeStatsDocument, {})) graphql.prime(HomeStatsDocument, {}, { stats: first.data }, [], homeStatsPollMs);
-  const live = useQuery(HomeStatsDocument, ready ? {} : null, { poll: homeStatsPollMs, ttl: homeStatsPollMs });
-  return useMemo(() => {
-    if (!ready) return first;
-    const stats = live.state.kind === "ready" ? live.state.data.stats : null;
-    return stats ? { kind: "ready", data: stats } : first;
-  }, [first, live.state, ready]);
+  if (ready && !graphql.peek(HomeStatsDocument, {}, { stale: true })) graphql.prime(HomeStatsDocument, {}, { stats: first.data }, [], homeStatsPollMs);
+  const live = useQuery(HomeStatsDocument, ready ? {} : null, { poll: homeStatsPollMs, ttl: homeStatsPollMs, swr: true, requiredField: "stats" });
+  const stats = live.state.kind === "ready" ? live.state.data.stats : null;
+  return ready && stats ? { kind: "ready", data: stats } : first;
 }

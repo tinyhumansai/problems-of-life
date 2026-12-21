@@ -214,13 +214,29 @@
 .activity-track {
   animation: activity-marquee var(--activity-duration, 60s) linear infinite;
 }
-.activity-viewport:hover .activity-track,
-.activity-viewport:focus-within .activity-track,
 .activity-track[data-paused] {
   animation-play-state: paused;
 }
 .activity-viewport {
+  overflow: clip;
+}
+.activity-viewport[data-moving] {
   mask-image: linear-gradient(to right, transparent, black 2rem, black calc(100% - 2rem), transparent);
+}
+/* Keep the original links in place and let the viewport reveal them as focus moves. */
+.activity-viewport:has(:focus-visible) {
+  overflow: hidden;
+  mask-image: none;
+}
+.activity-viewport:has(:focus-visible) .activity-track {
+  animation: none;
+}
+.activity-viewport:has(:focus-visible) .activity-track > [aria-hidden] {
+  display: none;
+}
+.activity-viewport[data-reduced-motion] {
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 [dir="rtl"] .activity-track {
   animation-direction: reverse;
