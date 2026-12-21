@@ -24,21 +24,32 @@ interface QueueProps {
 }
 
 /** Each pipeline on the site as a row of stages with how many wait at each, then the items. Public; asks again every 30 seconds. */
+/** One page of the queue with the filter and size that asked for it. */
+interface Answered {
+  data: QueuePage;
+  kind: QueueKind | "all";
+  limit: number;
+}
+
 export function Queue({ copy, load, locale, insights }: QueueProps) {
   const [kind, setKind] = useState<QueueKind | "all">("all");
   const [limit, setLimit] = useState(pageSize);
-  const [state, reload] = useApiData(() => fetchQueue(kind, limit), `${kind}:${limit}`);
+  // Each answer carries the filter and size of its own request, so a page is never labelled with a
+  // filter picked after it was asked for.
+  const [state, reload] = useApiData<Answered>(async () => {
+    const result = await fetchQueue(kind, limit);
+    return result.ok ? { ok: true, data: { data: result.data, kind, limit } } : result;
+  }, `${kind}:${limit}`);
   useEffect(() => {
     const timer = setInterval(reload, refreshMs);
     return () => clearInterval(timer);
   }, [reload]);
 
-  // Keep the last page on screen while a refresh or a filter change loads the next one. useApiData keeps
-  // its old answer while a new key loads, so remember which filter and size the page on screen answered:
-  // a page is new only when its data is, and then it belongs to the request just made.
-  const [shown, setShown] = useState<{ data: QueuePage; kind: QueueKind | "all"; limit: number } | null>(null);
-  if (state.kind === "ready" && state.data !== shown?.data) setShown({ data: state.data, kind, limit });
-  const view = state.kind === "ready" ? state : shown ? ({ kind: "ready", data: shown.data } as const) : state;
+  // Keep the last page on screen while a refresh or a filter change loads the next one (useApiData keeps
+  // its old answer while a new key loads). The new-item marks are scoped by the page's own request.
+  const [shown, setShown] = useState<Answered | null>(null);
+  if (state.kind === "ready" && state.data !== shown) setShown(state.data);
+  const view = state.kind === "ready" ? ({ kind: "ready", data: state.data.data } as const) : shown ? ({ kind: "ready", data: shown.data } as const) : state;
   // The pipelines always show every kind, so keep the last unfiltered page for them while a filter is on.
   const [overview, setOverview] = useState<QueuePage | null>(null);
   if (shown?.kind === "all" && shown.data !== overview) setOverview(shown.data);
