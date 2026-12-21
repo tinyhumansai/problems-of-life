@@ -91,6 +91,26 @@ it("says so when nothing waits", async () => {
   unmount();
 });
 
+// Regression (review on #148): going back to "all" paired the answer-only page still on screen with the
+// new filter, so the proposal in the "all" answer was marked as new.
+it("marks nothing when a filter changes, even while the old page stays on screen", async () => {
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("fetch", fakeApi({
+    "GET /api/queue?limit=200": () => json(200, page(both)),
+    "GET /api/queue?limit=200&kind=answer": () => json(200, page([both[1]!])),
+  }));
+  const { container, unmount } = await render(view());
+  await settle();
+  const answers = () => [...container.querySelectorAll("button")].find((b) => b.textContent?.startsWith(en.queue.kinds.answer)) ?? null;
+  await click(answers());
+  await settle();
+  await click(answers());
+  await settle();
+  expect(container.querySelector("[data-item='c-aaaaaaaaaaaa']")).not.toBeNull();
+  expect(container.querySelector(".arrived")).toBeNull();
+  unmount();
+});
+
 it("marks an item that arrives or moves stage between refreshes, and nothing on first load", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));

@@ -69,6 +69,17 @@ describe("useArrivals", () => {
     expect([...result.current]).toEqual(["c"]);
   });
 
+  // Regression (review on #148): A, then B still loading (null), then back to A from the cache left the
+  // stored list equal to A's, so no baseline was set and the next change was swallowed.
+  it("sets a new baseline on returning to a scope whose list is cached", () => {
+    const { result, rerender } = hook(["a"], undefined, "day");
+    rerender({ ids: null, scope: "week" });
+    rerender({ ids: ["a"], scope: "day" });
+    expect(result.current.size).toBe(0);
+    rerender({ ids: ["b", "a"], scope: "day" });
+    expect([...result.current]).toEqual(["b"]);
+  });
+
   it("ignores a re-render with the same list", () => {
     const ids = ["a"];
     const { result, rerender } = hook(ids);

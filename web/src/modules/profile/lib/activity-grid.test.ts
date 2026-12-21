@@ -23,6 +23,15 @@ describe("activityGrid", () => {
     expect(total).toBe(13);
   });
 
+  // Regression (review on #148): the first column starts on Sunday 21 June, after the window's first day
+  // (20 June), so that day was missed from the total, while the shades still counted it as the peak.
+  it("sums the whole window, and shades only against the days shown", () => {
+    const { weeks, total } = activityGrid([{ day: "2026-06-20", count: 8 }, { day: "2026-12-18", count: 1 }], today);
+    expect(weeks[0][0].day).toBe("2026-06-21");
+    expect(total).toBe(9);
+    expect(weeks.flat().find((d) => d.day === "2026-12-18")!.level).toBe(4);
+  });
+
   it("leaves out a day older than the window from the total", () => {
     const { total } = activityGrid([{ day: "2025-01-01", count: 9 }, { day: "2026-12-01", count: 2 }], today);
     expect(total).toBe(2);

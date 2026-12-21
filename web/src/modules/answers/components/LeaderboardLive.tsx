@@ -148,7 +148,9 @@ function useFlip(body: React.RefObject<HTMLTableSectionElement | null>, order: s
   useLayoutEffect(() => {
     const rows = [...(body.current?.querySelectorAll<HTMLElement>("tr[data-github-id]") ?? [])];
     const before = last.current;
-    const now = new Map(rows.map((r) => [r.dataset.githubId!, r.getBoundingClientRect().top]));
+    // Measured from the table body's top, not the viewport, so scrolling between two orders moves nothing.
+    const origin = body.current?.getBoundingClientRect().top ?? 0;
+    const now = new Map(rows.map((r) => [r.dataset.githubId!, r.getBoundingClientRect().top - origin]));
     last.current = now;
     if (reduced || before.size === 0) return;
     for (const row of rows) {

@@ -33,13 +33,15 @@ export function Queue({ copy, load, locale, insights }: QueueProps) {
     return () => clearInterval(timer);
   }, [reload]);
 
-  // Keep the last page on screen while a refresh or a filter change loads the next one.
-  const [shown, setShown] = useState<QueuePage | null>(null);
-  if (state.kind === "ready" && state.data !== shown) setShown(state.data);
-  const view = state.kind === "ready" ? state : shown ? ({ kind: "ready", data: shown } as const) : state;
+  // Keep the last page on screen while a refresh or a filter change loads the next one. useApiData keeps
+  // its old answer while a new key loads, so remember which filter and size the page on screen answered:
+  // a page is new only when its data is, and then it belongs to the request just made.
+  const [shown, setShown] = useState<{ data: QueuePage; kind: QueueKind | "all"; limit: number } | null>(null);
+  if (state.kind === "ready" && state.data !== shown?.data) setShown({ data: state.data, kind, limit });
+  const view = state.kind === "ready" ? state : shown ? ({ kind: "ready", data: shown.data } as const) : state;
   // The pipelines always show every kind, so keep the last unfiltered page for them while a filter is on.
   const [overview, setOverview] = useState<QueuePage | null>(null);
-  if (state.kind === "ready" && kind === "all" && state.data !== overview) setOverview(state.data);
+  if (shown?.kind === "all" && shown.data !== overview) setOverview(shown.data);
 
   return (
     <div className="pt-8 sm:pt-12">
@@ -56,6 +58,7 @@ export function Queue({ copy, load, locale, insights }: QueueProps) {
             page={page}
             overview={overview ?? page}
             kind={kind}
+            scope={shown ? `${shown.kind}:${shown.limit}` : ""}
             onKind={(next) => {
               setKind(next);
               setLimit(pageSize);
@@ -74,11 +77,13 @@ interface BodyProps {
   page: QueuePage;
   overview: QueuePage;
   kind: QueueKind | "all";
+  /** The filter and size the page on screen answered: a new one starts the new-item marks over. */
+  scope: string;
   onKind: (kind: QueueKind | "all") => void;
   onMore: () => void;
 }
 
-function QueueBody({ copy, locale, page, overview, kind, onKind, onMore }: BodyProps) {
+function QueueBody({ copy, locale, page, overview, kind, scope, onKind, onMore }: BodyProps) {
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const kindName = (k: QueueKind) => copy.kinds[k];
   const stageName = (stage: string, fallback: string) => (copy.stages as Record<string, string>)[stage] ?? fallback;
@@ -96,7 +101,7 @@ function QueueBody({ copy, locale, page, overview, kind, onKind, onMore }: BodyP
   // An item is marked for a moment when it arrives or moves to another stage between refreshes: the key
   // carries the stage, so a move is a new key. Changing the filter changes the list, so it starts over.
   const keyOf = (item: QueueItem) => `${item.kind}:${item.id}:${item.stage}`;
-  const arrived = useArrivals(page.items.map(keyOf), undefined, kind);
+  const arrived = useArrivals(page.items.map(keyOf), undefined, scope);
   const reduced = useReducedMotion();
   return (
     <div className="mt-4">

@@ -19,16 +19,24 @@ export function activityGrid(days: readonly { day: string; count: number }[], to
   const counts = new Map(days.map((d) => [d.day, d.count]));
   const end = Date.parse(isoDay(today));
   const first = end - (gridWeeks - 1) * 7 * DAY - new Date(end).getUTCDay() * DAY;
-  const windowStart = end - 181 * DAY;
-  const peak = Math.max(0, ...days.map((d) => d.count));
-  const weeks: GridDay[][] = [];
+  // The total covers the 182 days to today, which can start before the first column; the shades are
+  // against the busiest day shown. Both read the days themselves, not the squares.
+  const windowStart = isoDay(end - 181 * DAY);
+  const shownFrom = isoDay(first);
+  const todayDay = isoDay(end);
   let total = 0;
+  let peak = 0;
+  for (const d of days) {
+    if (d.day > todayDay) continue;
+    if (d.day >= windowStart) total += d.count;
+    if (d.day >= shownFrom) peak = Math.max(peak, d.count);
+  }
+  const weeks: GridDay[][] = [];
   for (let start = first; start <= end; start += 7 * DAY) {
     const week: GridDay[] = [];
     for (let at = start; at < start + 7 * DAY && at <= end; at += DAY) {
       const day = isoDay(at);
       const count = counts.get(day) ?? 0;
-      if (at >= windowStart) total += count;
       const level = count === 0 || peak === 0 ? 0 : (Math.max(1, Math.ceil((count / peak) * 4)) as GridDay["level"]);
       week.push({ day, count, level });
     }

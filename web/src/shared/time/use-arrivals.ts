@@ -23,6 +23,8 @@ export function useArrivals(ids: readonly string[] | null, ms = 3_000, scope = "
   const rescoped = scope !== seenScope;
   if (rescoped) {
     setSeenScope(scope);
+    // Forget the list too: coming back to a scope whose list is cached must set a new baseline.
+    setList(null);
     setKnown(null);
     setBatches([]);
   }
