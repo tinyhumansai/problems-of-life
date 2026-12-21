@@ -78,7 +78,7 @@ MAX_THEOREM_NAME_CHARS = 80  # a theorem name may be longer than an unknown's (#
 # `joined`, {"statement": statement, ...}, names one too.
 NAMING_STEPS = {"use": 6, "kept": 7}
 # Every step of the totum versions this file was checked against (e39362c, 50ac9f0, 3ae335d and f9e66d0).
-# 3ae335d added `window`, which compares two integrals (atoms) and names no statement. f9e66d0 (0.10.0) added
+# 3ae335d added `window`, which compares two integrals (atoms) and names no statement. f9e66d0 (0.11.0) added
 # below, between_bound, box_bound, box_equation, complex_gamma_equation, complex_gamma_value, exp_midpoint,
 # exp_quadratic, exp_strict, gamma_positive, gamma_prime_sign, log_enclosure and pi_positive. Each takes atom
 # numbers, coordinates, sides or the number of a fact in its own proof (`why`, `reasons`), and none a statement
