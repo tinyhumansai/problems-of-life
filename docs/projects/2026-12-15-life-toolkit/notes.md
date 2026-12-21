@@ -264,3 +264,12 @@ editor vocabulary gains `Field`, `field`, `emerges`, `first_order`, `handed_over
 The judges and the toolkit import only `totum.cli`, `totum.certificates`, `totum.orbits`,
 `totum.errors` and `totum.evidence`, all of which 0.11.0 still has, and 0.11.0 adds no certificate
 step. Released by pushing the tag `cli-v0.4.2`.
+
+## 2026-12-21 — Open goals with partial derivatives and fields
+
+An open goal's `show` may use totum 0.11.0's `partial(f, x)` and `field("F", "unit", of=[...], order=n)`
+(`verifier/formalize.py`). totum's proof file expands the derivatives, so `canonical_goal` (`cli/pol.py`)
+prints the residual that totum's checker replays, renumbered first so that the order of the unknowns does
+not change the words. The goal side writes the same residuals with totum's own witness writer. Roots inside
+a derivative, `first_order`, and derivatives in a motion are refused. Tests: `FormalizePartial` (8, with
+a judge run that accepts the proof and refuses one for a field of order 3) and `CanonicalPartialTest` (4).

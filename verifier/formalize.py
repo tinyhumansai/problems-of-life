@@ -231,6 +231,8 @@ class Goal:
     def call(self, node):
         if isinstance(node.func, ast.Name) and node.func.id == "integral":
             return self.integral(node)
+        if isinstance(node.func, ast.Name) and node.func.id == "field":
+            return self.field(node)
         require(not node.keywords, "Use positional arguments for formulas and library calls.")
         if isinstance(node.func, ast.Name):
             name = node.func.id
@@ -257,11 +259,17 @@ class Goal:
                 require(self.measured and len(node.args) == 1,
                         'Use quantity("7 m") in given, for an unknown with a unit, and not in the goal.')
                 return quantity(string(node.args[0]))
-            functions = {"abs": abs, "cos": cos, "exp": exp, "log": log, "sin": sin, "sqrt": sqrt, "change": prover.change}
+            if name == "partial":
+                require(len(node.args) == 2, "Write partial(f, x): the formula, and the unknown to differentiate it by.")
+            functions = {"abs": abs, "cos": cos, "exp": exp, "log": log, "sin": sin, "sqrt": sqrt, "change": prover.change,
+                         "partial": prover_core.partial}
             if name in functions:
                 self.constructs.add(name)
                 return functions[name](*(self.read(arg) for arg in node.args))
             value = self.get(name)
+            if isinstance(value, prover_core.Field):
+                # A field of unknown shape, at a point: F(x - t). totum checks one formula per coordinate, in its unit.
+                return value(*(self.read(arg) for arg in node.args))
             force = self.forces.get(id(value))
             require(force is not None, "Only a force from a supported Totum model can be called by its variable.")
             result = value(*(self.read(arg) for arg in node.args))
@@ -302,6 +310,24 @@ class Goal:
         self.constructs.add("integral")
         ends = {kw.arg: self.read(kw.value) for kw in node.keywords}
         return prover.integral(self.read(node.args[0]), self.read(node.args[1]), **ends)
+
+    def field(self, node):
+        """totum's field of unknown shape, `field("F", "unit", of=[x, t], order=2)`: a scalar function of the named
+        coordinates with continuous derivatives through that order, whose value and derivatives at a point are
+        independent unknowns (totum's docs/adr/0105). The goal then holds for every such function."""
+        words = sorted(kw.arg for kw in node.keywords)
+        require(1 <= len(node.args) <= 2 and words == ["of", "order"],
+                'Write field("F", "unit", of=[x, t], order=2): the name, the unit, the coordinates and the order.')
+        name = string(node.args[0])
+        require(NAME.fullmatch(name) and name not in self.names, "Give each field its own plain name.")
+        order = next(kw.value for kw in node.keywords if kw.arg == "order")
+        require(isinstance(order, ast.Constant) and type(order.value) is int and 0 <= order.value <= 4,
+                "Give a field a whole order from 0 to 4.")
+        coordinates = self.read(next(kw.value for kw in node.keywords if kw.arg == "of"))
+        require(isinstance(coordinates, tuple) and coordinates, "Give a field its coordinates as a list of unknowns.")
+        self.names.add(name)
+        self.constructs.add("field")
+        return prover_core.field(name, *(string(arg) for arg in node.args[1:]), of=list(coordinates), order=order.value)
 
     def claims(self, nodes):
         values = [self.read(node) for node in nodes]
@@ -624,10 +650,12 @@ def parse(program):
                 "a docstring at the top of the file and one at the start of the theorem.")
         name = node.targets[0].id
         require(NAME.fullmatch(name) and name not in definitions
-                and name not in {"unknown","exact","use","abs","sqrt","change","integral","given","show","lasts","happens","joined","reaches",
+                and name not in {"unknown","exact","use","abs","sqrt","change","integral","field","partial","given","show","lasts",
+                                 "happens","joined","reaches",
                                  "tells","ending","says","sorry","stated","theorem","pi","quantity"},
                 "Use distinct, plain variable names that do not shadow Totum constructs.")
-        require(all(ref.id in definitions or ref.id in {"unknown","exact","use","abs","sqrt","change","integral","pi","ending","says"}
+        require(all(ref.id in definitions or ref.id in {"unknown","exact","use","abs","sqrt","change","integral","field","partial","pi",
+                                                                 "ending","says"}
                     for ref in ast.walk(node.value) if isinstance(ref, ast.Name)),
                 "Define each formula before it is used.")
         definitions[name] = node.value
@@ -1280,6 +1308,12 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
                         f"The goal is false as stated: '{claim}' fails in a case that meets every assumption. Add the "
                         "assumption that rules this case out, or correct the claim. The case: "
                         f"{prover._spoken(case) if case else 'any numbers'}.")
+        if kind == "show":
+            write_partials(table, data)
+        else:
+            require(not any(claim.of._has_partial for word in ("given", "always", "start", "throughout", "goal")
+                            for claim in data.get(word, ())),
+                    "Partial derivatives are for a claim about numbers: state them with show.")
         for field in ("given", "always", "start", "throughout", "goal"):
             data[field] = [table.claim(claim) for claim in data.get(field, ())]
         if "endings" in data:
@@ -1287,6 +1321,31 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
         data["atoms"] = table.data()
         parts.append(data)
     return parts
+
+
+def write_partials(table, data):
+    """What a proof file keeps of partial derivatives, as totum's witness writes it: the residual of each claim that
+    has them, recorded before the algebra expands them away. Its proof writes the same, so canonical_goal can print
+    both as the residuals replayed (totum's docs/adr/0094 and 0105)."""
+    given, goals = data["given"], data["always"]
+    if not any(claim.of._has_partial for claim in [*given, *goals]):
+        return
+    book = witness.Book()
+    premises = []
+    for i, premise in enumerate(given):
+        if premise.of._has_partial:
+            before = given[:i]
+            writer = witness._Writer(book, table, witness._one_of(before))
+            premises.append({"residual": witness._partial_residual(writer, premise.of, before), "steps": writer.steps})
+        else:
+            premises.append(None)
+    residuals = [witness._partial_residual(witness._Writer(book, table, witness._one_of(given)), goal.of, given)
+                 if goal.of._has_partial else None for goal in goals]
+    data["rule"] = "partials"
+    if any(row is not None for row in residuals):
+        data["residuals"] = residuals
+    if any(row is not None for row in premises):
+        data["given_residuals"] = premises
 
 
 def written_ending(table, ending):
@@ -1320,6 +1379,11 @@ def a_case_near(example, claims, tries=400):
     totum judges the case that comes out, exactly, so how it was found does not matter."""
     names = {name.number: name for name in prover._unknowns_in([claim.of for claim in [*claims, *example]])}
     if not example or not all(prover._is_ordinary_name(name) for name in names.values()):
+        return None
+    # The value of a field and its derivatives at a point are numbers too, which the moves below do not follow:
+    # totum's own search for a case, which knows them, is the one that judges such a goal.
+    if any(getattr(name, "jet", None) is not None
+           for name in prover_core._all_names_in(*(claim.of.top for claim in [*claims, *example]))):
         return None
     # A number that the example leaves out is in no assumption, so it may start anywhere.
     start = {x: Fraction(1) for x in names}
@@ -1375,7 +1439,8 @@ def meets(example, claims):
     before = prover._now.given[:]
     prover._now.given.extend(claims)
     try:
-        return prover._has_a_case(example)
+        # As totum's given reads its example, which may name a field's value or derivative at its point.
+        return prover_core._case_for(example, fields=True) is not None
     except ChemError as error:
         raise Invalid(f"Fix the example: {error}.") from None
     finally:
@@ -1443,7 +1508,9 @@ def goal_data(model, call, given):
     if kind == "show":
         require(len(call.args) == 1 and not call.keywords, "Give show one comparison.")
         [goal] = model.claims(call.args)
-        require(prover._unknowns_in([goal.of]), "The conclusion must constrain an unknown.")
+        # A claim about derivatives may expand to numbers (the heat equation for x**2 + 2 t is 2 == 2): what it
+        # constrains is the derivatives that its residual keeps.
+        require(goal.of._has_partial or prover._unknowns_in([goal.of]), "The conclusion must constrain an unknown.")
         table = witness._Table()
         data = {"rule":"numbers", "given":given, "always":[goal]}
     else:

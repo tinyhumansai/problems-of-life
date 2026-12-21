@@ -1038,6 +1038,114 @@ class FormalizeIntegral(unittest.TestCase):
             check(self.HEAD + "integral = u\n" + theorem("g", "show(integral >= 0)"), "physics")
 
 
+class FormalizePartial(unittest.TestCase):
+    """An open goal may hold totum's partial derivatives, of a formula or of a field of unknown shape (totum
+    docs/adr/0094 and 0105), and prints them as the residual that totum's checker replays."""
+
+    WAVE = ('from totum import *\nx = unknown("x", "m")\nt = unknown("t", "s")\nc = unknown("c", "m/s")\n'
+            'F = field("F", "K", of=[x], order=2)\nu = F(x - c * t)\n')
+    WAVE_GOAL = "show(partial(partial(u, t), t) == c**2 * partial(partial(u, x), x))"
+
+    def test_every_profile_moving_at_c_solves_the_wave_equation(self):
+        opened = self.WAVE + theorem("travels", self.WAVE_GOAL)
+        result = check(opened, "physics")
+        self.assertIn("field F of (x) through order 2", result["statement"])
+        self.assertIn("so: (partial(partial(F(-c * t + x), t), t)) + (-((c**2) * (partial(partial(F(-c * t + x), x), x))))"
+                      " == 0", result["statement"])
+        self.assertIn("field", result["constructs"])
+        self.assertIn("partial", result["constructs"])
+        self.assertEqual(result["statement"], proof_statement(opened))
+        # A proof that names its unknowns in another order numbers its atoms otherwise, and reads the same.
+        swapped = opened.replace('x = unknown("x", "m")\nt = unknown("t", "s")\nc = unknown("c", "m/s")\n',
+                                 'c = unknown("c", "m/s")\nt = unknown("t", "s")\nx = unknown("x", "m")\n')
+        self.assertEqual(result["statement"], proof_statement(swapped))
+
+    def test_the_judges_accept_a_proof_of_the_wave_goal_and_refuse_a_smoother_field(self):
+        opened = self.WAVE + theorem("travels", self.WAVE_GOAL)
+        goal = check(opened, "physics")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            problem, answer = root / "problems" / "wave", root / "answers" / "wave"
+            problem.mkdir(parents=True)
+            answer.mkdir(parents=True)
+            (problem / "statement.txt").write_text(goal["statement"])
+            (problem / "problem.json").write_text(json.dumps({"topic": "physics", "theorem": goal["theorem"]}))
+            (problem / "problem.totum.py").write_text(goal["starter"])
+            (answer / "exit.txt").write_text("0")
+            proofs, source = answer / "proofs.json", root / "answer.totum.py"
+            # The same equation for a profile with three derivatives assumes more, so it is another statement.
+            other = opened.replace("order=2", "order=3")
+            for code, verdict in ((opened, "proved"), (other, "failed")):
+                with self.subTest(verdict=verdict):
+                    source.write_text(code)
+                    subprocess.run([sys.executable, "-m", "totum", "--no-sorry", "--proofs", str(proofs), str(source)],
+                                   check=True, capture_output=True)
+                    self.assertEqual(judge_one("wave", problem.parent, answer.parent)["verdict"], verdict)
+
+    def test_a_formula_with_derivatives_that_expand_to_numbers(self):
+        # x**2 + 2 t solves the heat equation: 2 == 2 once expanded, so the claim is what its residual says.
+        opened = 'from totum import *\nx = unknown("x")\nt = unknown("t")\nu = x**2 + 2 * t\n' + theorem(
+            "heat", "show(partial(u, t) == partial(partial(u, x), x))")
+        result = check(opened, "physics")
+        self.assertIn("so: (partial(2 * t + x**2, t)) + (-(partial(partial(2 * t + x**2, x), x))) == 0", result["statement"])
+        self.assertEqual(result["statement"], proof_statement(opened))
+
+    def test_a_derivative_in_given_with_an_example_at_its_point(self):
+        opened = ('from totum import *\nx = unknown("x")\nF = field("F", "1", of=[x], order=2)\n@theorem\ndef rises():\n'
+                  '    with given(partial(F(x), x) > 0, example=[x == 1, partial(F(x), x) == 2]):\n'
+                  '        return show(partial(3 * F(x), x) > 0)\n')
+        result = check(opened, "physics")
+        self.assertIn("given: (partial(F(x), x)) + (0) > 0", result["statement"])
+        self.assertIn("so: (partial(3 * F(x), x)) + (0) > 0", result["statement"])
+        self.assertEqual(result["statement"], proof_statement(opened))
+        with self.assertRaisesRegex(Invalid, "false as stated"):
+            check(opened.replace("partial(3 * F(x), x) > 0", "partial(F(x), x) > 1"), "physics")
+
+    def test_a_derivative_of_a_law_and_of_a_division(self):
+        for opened in (
+            'from totum import *\nspace = use("curved_spacetime")\nM = unknown("M", "kg")\n'
+            + theorem("wider", "show(partial(space.schwarzschild_radius(M), M) > 0)", "M > 0"),
+            'from totum import *\nM = unknown("M")\nr = unknown("r")\n'
+            + theorem("lapse", "show(partial(1 - 2 * M / r, r) > 0)", "M > 0, r > 0"),
+        ):
+            with self.subTest(opened=opened):
+                result = check(opened, "physics")
+                self.assertIn("so: (partial(", result["statement"])
+                self.assertEqual(result["statement"], proof_statement(opened))
+
+    def test_refuses_a_false_derivative_goal(self):
+        with self.assertRaisesRegex(Invalid, "false as stated"):
+            check('from totum import *\nx = unknown("x")\nF = field("F", "1", of=[x], order=2)\n'
+                  + theorem("g", "show(partial(F(x), x) >= 0)"), "physics")
+
+    def test_refuses_derivatives_in_a_motion(self):
+        with self.assertRaisesRegex(Invalid, "state them with show"):
+            check('from totum import *\nx = unknown("x")\nF = field("F", "1", of=[x], order=2)\n'
+                  + theorem("g", "lasts([(x, 1)], always=[x > 0], never_falls=[], so=[partial(F(x), x) > 0])"),
+                  "physics")
+
+    def test_refuses_a_field_or_partial_written_otherwise(self):
+        from totum.errors import ChemError
+        head = 'from totum import *\nx = unknown("x")\n'
+        goal = theorem("g", "show(partial(F(x), x) * 0 == 0)")
+        for declared, refusal in (('F = field("F", "1", [x], 2)\n', "Write field"),
+                                  ('F = field("F", "1", of=[x], order=9)\n', "order from 0 to 4"),
+                                  ('F = field("x", "1", of=[x], order=2)\n', "its own plain name"),
+                                  ('F = field("sin", "1", of=[x], order=2)\n', "rename the field"),
+                                  ('F = field("F", "1", of=[x], order=0)\n', "declared order 0")):
+            with self.subTest(declared=declared), self.assertRaisesRegex((Invalid, ChemError), refusal):
+                check(head + declared + goal, "physics")
+        # A root in a derivative needs a proof that it is positive, and a goal has no proof.
+        with self.assertRaisesRegex(Invalid, "supported exact formulas"):
+            check(head + theorem("g", "show(partial(sqrt(x), x) > 0)", "x > 0"), "physics")
+        with self.assertRaisesRegex(Invalid, "Write partial"):
+            check(head + 'F = field("F", "1", of=[x], order=2)\n' + theorem("g", "show(partial(F(x), x, x) == 0)"),
+                  "physics")
+        for word in ("field", "partial"):
+            with self.subTest(word=word), self.assertRaisesRegex(Invalid, "shadow"):
+                check(head + f"{word} = x\n" + theorem("g", f"show({word} > 0)"), "physics")
+
+
 class KeptComments(unittest.TestCase):
     """The published starter is the author's own text: comments, docstrings and line breaks stay."""
 

@@ -1627,6 +1627,45 @@ def goal():
         self.assertIsNone(self.render(self.prove(wave)))
 
 
+class CanonicalPartialTest(unittest.TestCase):
+    """canonical_goal prints partial derivatives as the residual that totum replays, with each field declared."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.totum = totum_python()
+
+    setUp = CanonicalJoinedTest.setUp
+    prove = CanonicalJoinedTest.prove
+    render = CanonicalJoinedTest.render
+
+    WAVE = """from totum import *
+x = unknown("x")
+t = unknown("t")
+F = field("F", "1", of=[x], order=2)
+@theorem
+def goal():
+    u = F(x - t)
+    return show(partial(partial(u, t), t) == partial(partial(u, x), x))
+"""
+
+    def test_a_field_and_its_derivatives_are_printed(self) -> None:
+        # The proof file has only 0 == 0 left after the chain rule; the words come from its residual.
+        self.assertEqual(self.render(self.prove(self.WAVE)),
+                         "goal\n  field F of (x) through order 2\n"
+                         "  so: (partial(partial(F(-t + x), t), t)) + (-(partial(partial(F(-t + x), x), x))) == 0\n"
+                         "  # Totum open goal v1")
+
+    def test_the_order_of_the_unknowns_does_not_change_the_words(self) -> None:
+        swapped = self.WAVE.replace('x = unknown("x")\nt = unknown("t")', 't = unknown("t")\nx = unknown("x")')
+        self.assertEqual(self.render(self.prove(swapped)), self.render(self.prove(self.WAVE)))
+
+    def test_refuses_a_residual_that_is_not_its_claim(self) -> None:
+        self.assertIsNone(self.render(self.prove(self.WAVE), 'raw["always"][0][1] = [["1", []]]'))
+
+    def test_refuses_a_root_that_needs_a_proof(self) -> None:
+        self.assertIsNone(self.render(self.prove(self.WAVE), 'raw["residuals"][0][1][5] = [[0, 0]]'))
+
+
 class NoOldRoutesTest(unittest.TestCase):
     """The API dropped /api/community/* (pol 2.0.0, problemsoflife 0.4.0): nothing in cli/ may call it."""
 
