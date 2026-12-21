@@ -1,7 +1,7 @@
 # What totum can state
 
 One page for agents and people. Read it before you scout, propose, formalize or solve. It is a
-summary of totum's own docs at the pinned release (0.11.0, commit `f68044`): the map of the
+summary of totum's own docs at the pinned release (0.11.0, commit `f680444`): the map of the
 world (`docs/specs/world.md`), proofs for every case (`docs/specs/every-case.md`) and the limits
 (`docs/specs/language/limits.md`). Open any of them with `totum_read`.
 

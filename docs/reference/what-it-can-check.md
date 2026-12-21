@@ -10,7 +10,7 @@ program is a `*.totum.py` file. totum checks:
 - **Chemistry**: molecules from atoms and bonds, reactions that must balance in atoms and charge,
   acids and buffers, rates and catalysts, energies.
 - **Physics** from particles to the universe, in a library of 310 programs at the pinned release
-  (`src/lib` at `f68044`), each law with the range it holds in. Outside its range a law refuses.
+  (`src/lib` at `f680444`), each law with the range it holds in. Outside its range a law refuses.
 - **Biochemistry and genetics** in part: metabolites, pathways, energy budgets, sequences.
 - **Proofs for every case**: a claim about all masses, speeds or amounts at once, written down as a
   certificate anyone can check again. Listed problems need these.
