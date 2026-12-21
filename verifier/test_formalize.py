@@ -1795,8 +1795,11 @@ class CalledLaws(unittest.TestCase):
             with self.subTest(claim):
                 program = f"{head}{definitions}@theorem\ndef goal():\n    with given({given}):\n        return show({claim})\n"
                 self.assertTrue(formalize.cut_programs(formalize.called_laws(program)))
-                cut = formalize.check(program, "physics")
-                with unittest.mock.patch.object(formalize, "cut_programs", return_value={}):
+                # With nothing loaded before, or a program that another test ran whole would be used both times.
+                with formalize.only_these({}), unittest.mock.patch.object(formalize, "cut_programs", wraps=formalize.cut_programs) as used:
+                    cut = formalize.check(program, "physics")
+                used.assert_called_once()
+                with formalize.only_these({}), unittest.mock.patch.object(formalize, "cut_programs", return_value={}):
                     self.assertEqual(formalize.check(program, "physics"), cut)
 
     def test_a_program_that_cannot_be_cut_runs_whole(self):
@@ -1810,9 +1813,9 @@ class CalledLaws(unittest.TestCase):
 
     def test_totum_does_not_keep_the_cut_programs(self):
         # `use` elsewhere in the same process has to find the whole library, never a part.
-        before = dict(library._checked)
-        formalize.check(self.RATE, "chemistry")
-        self.assertEqual(library._checked, before)
+        with formalize.only_these({}):
+            formalize.check(self.RATE, "chemistry")
+            self.assertEqual(library._checked, {})
 
     def test_a_goal_on_a_slow_program_fits_the_time_limit(self):
         # Whole, kinetics takes minutes, and the site gives a check 15 s. In a process of its own, as there.
