@@ -644,18 +644,24 @@ def both_hold():
         with self.assertRaises((Invalid, ChemError)):
             check(program.replace("d > w", "d > 0"), "quantum")
 
-    def test_energy_balance_and_one_greenhouse_layer_need_a_share_below_one(self):
-        program = ('from totum import *\nearth = use("energy_balance")\nair = use("greenhouse")\ns = unknown("s", "W m^-2")\n'
-                   'a = unknown("a")\nt = unknown("t", "K^4")\n'
-                   '@theorem(example=[s == quantity("1361 W m^-2"), a == exact("0.3"), t == quantity("1 K^4")])\n'
-                   'def absorbed_and_warmed():\n    with given(s > 0, a > 0, a < 1, t > 0):\n'
-                   '        return show(earth.absorbed_solar_flux(s, a) < earth.mean_solar_flux(s)) and '
-                   'show(air.one_layer_ground_temperature_fourth_power(t, a) > t)\n')
-        result = accept(program, "physics")
-        self.assertEqual(sorted(result["library"]), ["energy_balance.absorbed_solar_flux", "energy_balance.mean_solar_flux",
-                                                     "greenhouse.one_layer_ground_temperature_fourth_power"])
+    def test_absorbed_sunlight_needs_an_albedo_below_one(self):
+        program = ('from totum import *\nearth = use("energy_balance")\ns = unknown("s", "W m^-2")\na = unknown("a")\n'
+                   '@theorem(example=[s == quantity("1361 W m^-2"), a == exact("0.3")])\ndef absorbed_below_mean():\n'
+                   '    with given(s > 0, a > 0, a < 1):\n'
+                   '        return show(earth.absorbed_solar_flux(s, a) < earth.mean_solar_flux(s))\n')
+        self.assertEqual(sorted(accept(program, "physics")["library"]),
+                         ["energy_balance.absorbed_solar_flux", "energy_balance.mean_solar_flux"])
         with self.assertRaises((Invalid, ChemError)):
-            check(program.replace("a < 1, ", ""), "physics")
+            check(program.replace(", a < 1", ""), "physics")
+
+    def test_one_greenhouse_layer_needs_an_absorptivity_below_one(self):
+        program = ('from totum import *\nair = use("greenhouse")\na = unknown("a")\nt = unknown("t", "K^4")\n'
+                   '@theorem(example=[a == exact("0.3"), t == quantity("1 K^4")])\ndef ground_warmer():\n'
+                   '    with given(a > 0, a < 1, t > 0):\n'
+                   '        return show(air.one_layer_ground_temperature_fourth_power(t, a) > t)\n')
+        self.assertEqual(accept(program, "physics")["library"], ["greenhouse.one_layer_ground_temperature_fourth_power"])
+        with self.assertRaises((Invalid, ChemError)):
+            check(program.replace(", a < 1", ""), "physics")
 
     def test_divergence_takes_the_rates_of_a_plane_motion(self):
         program = ('from totum import *\nflow = use("bendixson_dulac")\nx = unknown("x")\ny = unknown("y")\n'
