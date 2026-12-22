@@ -49,3 +49,25 @@ it("in its usual form keeps the word and shows what happened beside it", async (
   expect(live.classList.contains("sr-only")).toBe(false);
   act(() => root.unmount());
 });
+
+it("in compact form shows a cross when copying fails, and restarts its timer on each copy", async () => {
+  vi.useFakeTimers();
+  let fail = true;
+  vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async () => { if (fail) throw new Error("denied"); }) } });
+  const box = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(box);
+  act(() => root.render(<CopyButton compact text="x" labels={labels} />));
+  const button = box.querySelector("button")!;
+  await act(async () => button.click());
+  expect(box.querySelector("[data-copy-failed]")).not.toBeNull();
+  expect(button.getAttribute("title")).toBe("Could not copy");
+  fail = false;
+  await act(async () => button.click());
+  act(() => vi.advanceTimersByTime(copiedMs - 500));
+  await act(async () => button.click()); // a second success while the tick shows
+  act(() => vi.advanceTimersByTime(1_000));
+  expect(box.querySelector("svg.text-proved")).not.toBeNull(); // still there: the timer started again
+  act(() => vi.advanceTimersByTime(copiedMs));
+  expect(box.querySelector("svg.text-proved")).toBeNull();
+  act(() => root.unmount());
+});

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMyVotes, VoteButton } from "@/modules/votes";
 import { Avatar, AvatarFallback, AvatarImage, Badge, Skeleton, TableBody, TableCell, TableRow } from "@/shared/design-system";
@@ -42,6 +42,9 @@ const verdictStyle: Record<ProblemAnswers["answers"][number]["status"], string> 
  * Which columns a narrow screen keeps: who, the verdict and the votes. The date moves under the name, and
  * the receipt number waits for a wider screen. AnswersTable's header uses the same classes.
  */
+/** How long the "Proved just now" line stays after a proof lands during the visit. */
+export const provedNowMs = 10 * 60_000;
+
 export const answerColumns = { when: "hidden sm:table-cell", receipt: "hidden md:table-cell" } as const;
 
 export function AnswersLive({ problemId, copy, votesCopy, locale, loginHref, profileHref, olderLabel }: AnswersLiveProps) {
@@ -66,7 +69,16 @@ export function AnswersLive({ problemId, copy, votesCopy, locale, loginHref, pro
   const first = state.kind === "ready" ? state.data.firstProof : undefined;
   const [proofOnArrival, setProofOnArrival] = useState<"none" | "proved" | null>(null);
   if (first !== undefined && proofOnArrival === null) setProofOnArrival(first ? "proved" : "none");
-  const provedNow = proofOnArrival === "none" && first ? first : null;
+  // "Proved just now" stays true for a while, not for the whole visit: it goes after provedNowMs.
+  const arrivedProof = proofOnArrival === "none" && first ? first : null;
+  const [stale, setStale] = useState(false);
+  const hasArrived = arrivedProof !== null;
+  useEffect(() => {
+    if (!hasArrived) return;
+    const timer = setTimeout(() => setStale(true), provedNowMs);
+    return () => clearTimeout(timer);
+  }, [hasArrived]);
+  const provedNow = stale ? null : arrivedProof;
 
   const message = (text: string) => (
     <TableRow className="hover:bg-transparent">
@@ -115,7 +127,10 @@ export function AnswersLive({ problemId, copy, votesCopy, locale, loginHref, pro
                 </Avatar>
                 <span className="truncate" data-handle>{a.handle}</span>
               </Link>
-              <span className="mt-1 block text-xs text-muted-foreground sm:hidden">{date.format(new Date(a.receivedAt))} · #{a.seq}</span>
+              {/* The date's column shows from sm, the receipt's from md: each stays here until its own column does. */}
+              <span className="mt-1 block text-xs text-muted-foreground md:hidden" data-row-meta>
+                <span className="sm:hidden">{date.format(new Date(a.receivedAt))} · </span>#{a.seq}
+              </span>
             </TableCell>
             <TableCell className="text-sm whitespace-normal">
               <span className="flex flex-wrap items-center gap-1.5">

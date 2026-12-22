@@ -3,7 +3,7 @@ import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { BountyDocument, graphql, ProblemAnswersDocument, type BountyQuery, type ProblemAnswersQuery } from "@/shared/graphql";
 import en from "@/shared/i18n/dictionaries/en.json";
-import { fakeApi, neverAnswers, render, settle } from "@/shared/testing/render";
+import { click, fakeApi, json, neverAnswers, render, settle } from "@/shared/testing/render";
 import type { Problem } from "../types";
 import { ProblemGlance } from "./ProblemGlance";
 
@@ -43,7 +43,8 @@ it("shows the answer counts, the first prover, the bounty and the listing date, 
   expect(row(container, g.firstProof)?.querySelector("a")?.getAttribute("href")).toBe("/u/iamgaurangdesai");
   expect(row(container, g.firstProof)?.textContent).toContain("@iamgaurangdesai");
   expect(row(container, g.bounty)?.textContent).toBe("$250");
-  expect(row(container, g.listed)?.textContent).toBe("Dec 17, 2026");
+  // The day as the reader's own clock has it, whatever time zone runs the test.
+  expect(row(container, g.listed)?.textContent).toBe(new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date("2026-12-17T09:00:00.000Z")));
   const id = container.querySelector("[data-problem-id]")!;
   expect(id.querySelector("dt")?.textContent).toBe(g.id);
   expect(id.querySelector("code")?.textContent).toBe("fibre-ray");
@@ -79,5 +80,29 @@ it("holds a place for the counts while they load", async () => {
   vi.stubGlobal("fetch", neverAnswers());
   const { container, unmount } = await render(<ProblemGlance problem={problem} listedAt={null} dict={en} locale="en" tabHref={() => "/"} />);
   expect(row(container, en.problem.glance.answers)?.textContent).toBe("…");
+  unmount();
+});
+
+it("keeps the cents of a bounty that has them", async () => {
+  vi.stubGlobal("fetch", fakeApi({}));
+  await prime({ sent: 0, waiting: 0, proved: 0 }, null, 550);
+  const { container, unmount } = await render(<ProblemGlance problem={problem} listedAt={null} dict={en} locale="en" tabHref={() => "/"} />);
+  await settle();
+  expect(row(container, en.problem.glance.bounty)?.textContent).toBe("$5.50");
+  unmount();
+});
+
+// Regression: a failed request left "…" for good, as if still loading, with no way to ask again.
+it("says a failed row is not available and asks again on retry", async () => {
+  const fetch = fakeApi({ "GQL ProblemAnswers": () => json(500, { error: "boom" }), "GQL Bounty": () => json(500, { error: "boom" }) });
+  vi.stubGlobal("fetch", fetch);
+  const { container, unmount } = await render(<ProblemGlance problem={problem} listedAt={null} dict={en} locale="en" tabHref={() => "/"} />);
+  await settle();
+  const g = en.problem.glance;
+  for (const term of [g.answers, g.bounty]) expect(row(container, term)?.querySelector("[data-unavailable]")?.textContent).toBe(`${g.unavailable}${g.retry}`);
+  const before = fetch.mock.calls.length;
+  await click(row(container, g.answers)!.querySelector("button")!);
+  await settle();
+  expect(fetch.mock.calls.length).toBeGreaterThan(before);
   unmount();
 });

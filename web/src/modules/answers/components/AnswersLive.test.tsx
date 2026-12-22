@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { graphql, ProblemAnswersDocument, type ProblemAnswersQuery } from "@/shared/graphql";
 import en from "@/shared/i18n/dictionaries/en.json";
 import { click, fakeApi, gql, json, loadingView, neverAnswers, render, settle } from "@/shared/testing/render";
-import { AnswersLive } from "./AnswersLive";
+import { AnswersLive, provedNowMs } from "./AnswersLive";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -79,6 +79,11 @@ describe("AnswersLive", () => {
     );
     await settle();
     expect(container.querySelector('a[href="/u/h90"] [data-handle]')?.textContent).toBe("h90");
+    // Regression: between sm and md the receipt had neither its column nor this line.
+    const meta = container.querySelector("tbody tr [data-row-meta]")!;
+    expect(meta.classList.contains("md:hidden")).toBe(true);
+    expect(meta.querySelector(".sm\\:hidden")?.textContent).toMatch(/ · $/); // only the date goes at sm
+    expect(meta.textContent).toMatch(/#\d+$/);
     const older = () => [...container.querySelectorAll("button")].find((b) => b.textContent === en.problem.answers.older);
     await click(older()!);
     await settle();
@@ -161,6 +166,20 @@ describe("AnswersLive while it loads", () => {
       const line = container.querySelectorAll('[role="status"]');
       expect(line).toHaveLength(1);
       expect(line[0].textContent).toBe("Proved just now by @ravi. The answer was checked by totum.");
+    });
+
+    // Regression: the line said "just now" for as long as the page stayed open.
+    it("takes the just-proved line away after a while", async () => {
+      motion(false);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      vi.stubGlobal("fetch", fakeApi(pages({ "": waiting })));
+      const { container } = await render(view());
+      await settle();
+      await poll({ ...answers, state: "proved", firstProof: { seq: 7, handle: "ravi" } });
+      expect(container.textContent).toContain("Proved just now");
+      await act(async () => vi.advanceTimersByTime(provedNowMs));
+      expect(container.textContent).not.toContain("Proved just now");
+      vi.useRealTimers();
     });
 
     it("shows no line on a problem that was already proved when the page opened", async () => {

@@ -160,7 +160,7 @@ function ProposalTableView({ title, copy, locale, action, waiting, near }: Propo
                   <Link to={localePath(locale, `/problems/proposed/${p.id}`)} className="font-semibold leading-snug text-pretty hover:underline">{p.title}</Link>
                   {/* Where the author and age columns are hidden, they sit under the title. */}
                   <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground md:hidden" data-row-meta>
-                    <span>{p.author.handle}</span>
+                    <Link to={localePath(locale, `/u/${encodeURIComponent(p.author.handle)}`)} className="hover:text-ink hover:underline">{p.author.handle}</Link>
                     <span aria-hidden className="sm:hidden">·</span>
                     <span className="sm:hidden">{ageOf(p.createdAt, locale, now)}</span>
                   </span>

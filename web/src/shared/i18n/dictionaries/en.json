@@ -301,7 +301,10 @@
     "program": {
       "title": "The problem",
       "file": "problem.totum.py",
-      "lines": "{count} lines",
+      "lines": {
+        "one": "{count} line",
+        "other": "{count} lines"
+      },
       "body": "The problem is written in Totum Python. Each sorry marks a step that still needs a proof.",
       "raw": "Open raw Python file",
       "loading": "Loading the Python file…",
@@ -374,7 +377,9 @@
       "id": "Problem id",
       "send": "Send an answer",
       "fund": "Add to the bounty",
-      "proposal": "Proposed statement"
+      "proposal": "Proposed statement",
+      "unavailable": "Not available",
+      "retry": "Try again"
     },
     "summary": {
       "more": "Show all",

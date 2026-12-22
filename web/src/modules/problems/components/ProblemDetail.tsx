@@ -121,7 +121,7 @@ export function ProblemDetail({ problem, others, dict, locale, loginHref, vote, 
           {problem.kind === "pipeline-test" && <Badge variant="outline">{dict.problems.kind["pipeline-test"]}</Badge>}
           {proposedHref && <Link to={proposedHref} className={textLink}>{copy.glance.proposal}</Link>}
         </div>
-        <h1 className={`mt-4 max-w-4xl font-display leading-tight font-bold tracking-tight text-balance break-words ${long ? "text-3xl sm:text-5xl" : "text-4xl sm:text-6xl"}`}>
+        <h1 className={`mt-4 max-w-4xl font-display leading-tight font-bold tracking-tight text-balance [overflow-wrap:anywhere] ${long ? "text-3xl sm:text-5xl" : "text-4xl sm:text-6xl"}`}>
           {problem.title}
         </h1>
         {provedBy && (
@@ -178,7 +178,7 @@ export function ProblemDetail({ problem, others, dict, locale, loginHref, vote, 
       <div className="mt-7 sm:mt-9">
         {active === "problem" && (
           <section id="files" aria-labelledby="problem-program-heading" className="scroll-mt-28 md:scroll-mt-20">
-            <ProblemProgram key={problem.id} id={problem.id} copy={copy.program} retry={dict.problems.load.retry} />
+            <ProblemProgram key={problem.id} id={problem.id} copy={copy.program} retry={dict.problems.load.retry} locale={locale} />
 
             <details className="mt-3 rounded-lg border border-line bg-surface px-4 sm:px-5">
               <summary className="cursor-pointer py-3 text-sm font-semibold">{copy.statement.title}</summary>

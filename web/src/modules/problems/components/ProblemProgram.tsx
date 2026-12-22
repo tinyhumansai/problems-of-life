@@ -9,7 +9,7 @@ import { Fetched } from "./Fetched";
 /** A program longer than this many lines opens at a fixed height, with a button for the rest. */
 export const longProgram = 30;
 
-export function ProblemProgram({ id, copy, retry }: { id: string; copy: Dictionary["problem"]["program"]; retry: string }) {
+export function ProblemProgram({ id, copy, retry, locale = "en" }: { id: string; copy: Dictionary["problem"]["program"]; retry: string; locale?: string }) {
   const path = `/api/catalog/${encodeURIComponent(id)}/problem.totum.py` as const;
   // The problem page's query primes this, so it asks nothing there.
   const query = useQuery(CatalogProgramDocument, { id });
@@ -32,7 +32,7 @@ export function ProblemProgram({ id, copy, retry }: { id: string; copy: Dictiona
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line bg-surface px-3 py-2 text-sm sm:px-4">
                 <span className="flex items-baseline gap-3">
                   <code className="font-mono font-semibold">{copy.file}</code>
-                  <span className="text-xs text-muted-foreground" data-program-lines>{copy.lines.replace("{count}", String(count))}</span>
+                  <span className="text-xs text-muted-foreground" data-program-lines>{(new Intl.PluralRules(locale).select(count) === "one" ? copy.lines.one : copy.lines.other).replace("{count}", new Intl.NumberFormat(locale).format(count))}</span>
                 </span>
                 <a {...newTab} href={apiUrl(path)} className="inline-flex min-h-8 items-center gap-1.5 text-muted-foreground underline decoration-line underline-offset-4 hover:decoration-current">
                   {copy.raw}<ArrowUpRight aria-hidden size={15} />

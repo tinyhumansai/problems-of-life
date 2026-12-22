@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Link, type To } from "react-router";
 import { Avatar, AvatarFallback, AvatarImage, Button, CopyButton } from "@/shared/design-system";
-import { BountyDocument, ProblemAnswersDocument, useQuery } from "@/shared/graphql";
+import { formatCents } from "@/shared/api";
+import { BountyDocument, fieldState, ProblemAnswersDocument, useQuery } from "@/shared/graphql";
 import { localePath, type Locale } from "@/shared/i18n";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import type { Problem } from "../types";
@@ -41,13 +42,22 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
 
 export function ProblemGlance({ problem, listedAt, dict, locale, vote, tabHref }: ProblemGlanceProps) {
   const copy = dict.problem.glance;
-  const answers = useQuery(ProblemAnswersDocument, { id: problem.id, limit: glanceAnswers.limit }).state;
-  const bounty = useQuery(BountyDocument, { problemId: problem.id }).state;
-  const page = answers.kind === "ready" ? answers.data.problemAnswers : null;
+  const answersQuery = useQuery(ProblemAnswersDocument, { id: problem.id, limit: glanceAnswers.limit });
+  const bountyQuery = useQuery(BountyDocument, { problemId: problem.id });
+  const answers = fieldState(answersQuery, (d) => d.problemAnswers, "problemAnswers");
+  // No bounty can come back as null, so only a failed request counts as a failure here.
+  const bounty = bountyQuery.state;
+  const page = answers.kind === "ready" ? answers.data : null;
   const counts = page?.counts ?? null;
   const first = page?.firstProof ?? null;
   const cents = bounty.kind === "ready" ? (bounty.data.bounty?.totalCents ?? 0) : null;
-  const money = new Intl.NumberFormat(locale, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+  // A row whose request failed says so and offers a retry; "…" is only for loading.
+  const failed = (reload: () => void) => (
+    <span className="inline-flex items-center gap-2 text-muted-foreground" data-unavailable>
+      {copy.unavailable}
+      <button type="button" onClick={reload} className="font-semibold text-ink underline decoration-line underline-offset-4 hover:decoration-current">{copy.retry}</button>
+    </span>
+  );
   const day = new Intl.DateTimeFormat(locale, { dateStyle: "medium" });
   const fill = (text: string, values: Record<string, number>) => text.replace(/\{(\w+)\}/g, (_, k: string) => String(values[k] ?? ""));
   const answerable = problem.status === "open";
@@ -61,7 +71,9 @@ export function ProblemGlance({ problem, listedAt, dict, locale, vote, tabHref }
         </Row>
         <Row term={copy.topic}>{dict.problems.topic[problem.topic]}</Row>
         <Row term={copy.answers}>
-          {counts === null ? (
+          {answers.kind !== "loading" && answers.kind !== "ready" ? (
+            failed(answersQuery.reload)
+          ) : counts === null ? (
             <span className="text-muted-foreground">…</span>
           ) : counts.sent === 0 ? (
             <span className="text-muted-foreground">{copy.noAnswers}</span>
@@ -85,10 +97,12 @@ export function ProblemGlance({ problem, listedAt, dict, locale, vote, tabHref }
           </Row>
         )}
         <Row term={copy.bounty}>
-          {cents === null ? (
+          {bounty.kind !== "loading" && bounty.kind !== "ready" ? (
+            failed(bountyQuery.reload)
+          ) : cents === null ? (
             <span className="text-muted-foreground">…</span>
           ) : cents > 0 ? (
-            <span className="font-semibold text-proved" data-bounty>{money.format(cents / 100)}</span>
+            <span className="font-semibold text-proved" data-bounty>{formatCents(cents, locale)}</span>
           ) : (
             <span className="text-muted-foreground">{copy.noBounty}</span>
           )}

@@ -19,4 +19,6 @@ it("sums the half year in words and says each day's count in its title", async (
   expect(container.querySelector('[data-day="2026-12-10"]')?.getAttribute("title")).toBe("1 contribution on Dec 10, 2026");
   expect(container.querySelector('[data-day="2026-12-11"]')?.getAttribute("title")).toBe("No contributions on Dec 11, 2026");
   expect(container.querySelector('[data-day="2026-12-18"]')?.getAttribute("data-level")).toBe("4");
+  // The image is one summary to a screen reader, so each busy day is also listed, outside it.
+  expect([...container.querySelectorAll("[data-activity-days] li")].map((li) => li.textContent)).toEqual(["1 contribution on Dec 10, 2026", "3 contributions on Dec 18, 2026"]);
 });

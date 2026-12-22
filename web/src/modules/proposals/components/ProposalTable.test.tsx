@@ -64,7 +64,7 @@ describe("ProposalTable", () => {
     await settle();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(asked).toEqual([{ q: "core", tag: "optics", sort: "votes", page: 2, pageSize: 10 }]);
-    const titles = [...container.querySelectorAll("tbody tr td:first-child a")].map((a) => a.textContent);
+    const titles = [...container.querySelectorAll("tbody tr td:first-child > a")].map((a) => a.textContent);
     expect(titles).toEqual(["Why is problem 1 hard?", "Why is problem 2 hard?"]);
     expect(container.textContent).toContain(copy.range.replace("{from}", "11").replace("{to}", "12").replace("{total}", "12"));
   });
@@ -77,6 +77,7 @@ describe("ProposalTable", () => {
     const meta = container.querySelector("tbody tr td:first-child [data-row-meta]");
     expect(meta?.classList.contains("md:hidden")).toBe(true);
     expect(meta?.textContent).toContain("author-1");
+    expect(meta?.querySelector("a")?.getAttribute("href")).toBe("/u/author-1"); // still a link to the profile
     expect(container.querySelector("thead th:nth-child(2)")?.classList.contains("md:table-cell")).toBe(true);
   });
 

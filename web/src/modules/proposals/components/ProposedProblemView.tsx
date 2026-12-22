@@ -50,14 +50,14 @@ export function ProposedProblemView({ id, dict, locale, loginHref, missing }: Pr
     <article className="pt-6 sm:pt-8">
       {back}
       <div className="mt-4 grid gap-x-12 gap-y-8 sm:mt-7 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <header className="lg:col-start-1">
+        <header className="min-w-0 lg:col-start-1">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
             <Badge variant="outline" className="rounded-sm">{copy.badge}</Badge>
             {problem.qualityScore != null && (
               <span data-quality>{copy.review.score.replace("{score}", new Intl.NumberFormat(locale).format(problem.qualityScore))}</span>
             )}
           </p>
-          <h1 className={`mt-4 max-w-4xl font-display leading-tight font-bold tracking-tight text-balance break-words ${long ? "text-3xl sm:text-5xl" : "text-4xl sm:text-5xl"}`}>{problem.title}</h1>
+          <h1 className={`mt-4 max-w-4xl font-display leading-tight font-bold tracking-tight text-balance [overflow-wrap:anywhere] ${long ? "text-3xl sm:text-5xl" : "text-4xl sm:text-5xl"}`}>{problem.title}</h1>
           <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             {copy.by.split("{handle}")[0]}
             <Link to={author} className="inline-flex items-center gap-1.5 font-semibold text-ink hover:underline">
