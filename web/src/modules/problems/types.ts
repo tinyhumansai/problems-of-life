@@ -48,6 +48,29 @@ export interface Problem {
   reduction: Reduction | null;
   children: string[];
   pieces: { total: number; proved: number };
+  /** Set when every piece is proved and totum checked that the plan gives this problem from them. */
+  provedByPieces: { at: string } | null;
+  /** What verifier/plan_check.py found in the plan; null without a plan or before the API sends it. */
+  planCheck: PlanCheck | null;
+}
+
+/** The check of a reduction plan (docs/reductions.md): whether totum proves the parent from the gaps it states. */
+export interface PlanCheck {
+  status: "queued" | "checked" | "refused";
+  at: string | null;
+  error: string | null;
+  /** The plan's parent theorem states this problem's pinned statement. */
+  parentMatches: boolean;
+  gaps: PlanGap[];
+}
+
+/** One gap the plan states, and the piece linked to it; `matches` when the piece's statement is the gap's. */
+export interface PlanGap {
+  why: string;
+  theorem: string;
+  statementSha256: string;
+  piece: string | null;
+  matches: boolean;
 }
 
 /** Who broke a problem down, and when. */

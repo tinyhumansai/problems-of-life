@@ -17,6 +17,8 @@ type Problem {
   gap: String
   children: [String!]
   reduction: Reduction
+  "Set when every piece is proved and totum checked that the plan gives this problem from them; open is then false."
+  provedByPieces: ProvedByPieces
 
   "GET /api/problems/{id}/answers for this problem."
   answers(limit: Int, before: Int): ProblemAnswers @related
@@ -145,4 +147,9 @@ type LeaderboardRow {
   boost: Float!
   wallet: String
   tiny: Float
+}
+
+"When a problem was proved from its pieces (docs/reductions.md)."
+type ProvedByPieces {
+  at: String!
 }

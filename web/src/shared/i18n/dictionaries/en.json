@@ -342,11 +342,26 @@
       "list": "Smaller problems",
       "progress": "{proved} of {total} pieces proved",
       "planBody": "In reduction.totum.py, each sorry marks a gap that someone can work on as a smaller problem.",
-      "honest": "Totum checks each piece on its own. A person reviews how the pieces fit together. The parent is proved when an answer to the parent passes.",
+      "honest": "Totum checks each piece on its own. When totum has also checked the plan, this problem is proved once every piece is. Otherwise it is proved when an answer to this problem itself passes.",
       "noneTitle": "No reduction yet",
       "noneBody": "To split the problem, write a reduction.totum.py with one sorry for each missing step. Add a smaller problem for each step so people can work on them in parallel.",
       "guide": "How to write a reduction",
-      "viewer": "The plan, the problem and its pieces"
+      "viewer": "The plan, the problem and its pieces",
+      "provedBadge": "Proved from its pieces",
+      "provedBody": "Every piece was proved, and totum checked that the plan gives this problem from them, on {date}.",
+      "check": {
+        "checked": "Plan checked by totum",
+        "checkedBody": "Totum proves this problem from the gaps the plan states. It is proved once every gap has a proved piece with the same statement.",
+        "queued": "Plan waiting for its check",
+        "refused": "Plan not checked: {error}",
+        "parentDiffers": "The plan does not prove this problem's pinned statement.",
+        "cannotClose": "The pieces cannot close this problem yet. The plan has to state each gap with `with stated(...)` and prove this problem from them, so totum can check that the pieces give it.",
+        "guide": "How to state the gaps"
+      },
+      "gap": {
+        "matches": "Same statement as its gap",
+        "differs": "Not the statement of its gap"
+      }
     }
   },
   "stated": {

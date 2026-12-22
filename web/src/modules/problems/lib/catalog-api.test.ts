@@ -93,6 +93,15 @@ describe("the catalog on the site's own types", () => {
     expect(d.proves).toBeUndefined();
   });
 
+  it("carries a parent's plan check and its proof from the pieces onto the problem; none on an older API", () => {
+    const base = { ...items[0], tags: null, theorem: "t", proves: null, doesNotProve: null, origin: null, statement: "s", statementSha256: null, plan: "plan", gap: null, reduction: null, children: ["a"], createdAt: null, entry: null, credit: null, sourceInfo: null, votes: 0, bounty: null, points: null, programFile: null, answers: null, proofs: null };
+    const planCheck = { status: "checked", at: null, error: null, parentMatches: true, gaps: [{ why: "w", theorem: "a", statementSha256: "s", piece: "a", matches: true }] };
+    const closed = problemFromDetail(detailFromGraph({ ...base, provedByPieces: { at: "2026-12-22" }, planCheck } as unknown as Parameters<typeof detailFromGraph>[0]));
+    expect(closed).toMatchObject({ provedByPieces: { at: "2026-12-22" }, planCheck: { status: "checked", at: null, error: null, gaps: [{ piece: "a", matches: true }] } });
+    const older = problemFromDetail(detailFromGraph(base as unknown as Parameters<typeof detailFromGraph>[0]));
+    expect(older).toMatchObject({ provedByPieces: null, planCheck: null });
+  });
+
   it("credits every file, with the Wikipedia read's licence and date", () => {
     expect(creditOf(catalogSite.sources)).toEqual({ attribution: "Gaps read from totum. Text from Wikipedia, CC BY-SA 4.0.", license: "CC BY-SA 4.0", fetched: "2026-12-13" });
   });

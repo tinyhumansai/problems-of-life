@@ -26,6 +26,8 @@ const problem = (over: Partial<Problem> & Pick<Problem, "id">): Problem => ({
   reduction: null,
   children: [],
   pieces: { total: 0, proved: 0 },
+  provedByPieces: null,
+  planCheck: null,
   ...over,
 });
 const stated = (id: string, over: Partial<UpcomingProblem> = {}): UpcomingProblem => ({
