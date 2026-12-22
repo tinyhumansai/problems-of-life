@@ -44,7 +44,13 @@ it("shows the answer counts, the first prover, the bounty and the listing date, 
   expect(row(container, g.firstProof)?.textContent).toContain("@iamgaurangdesai");
   expect(row(container, g.bounty)?.textContent).toBe("$250");
   expect(row(container, g.listed)?.textContent).toBe("Dec 17, 2026");
-  expect(row(container, g.id)?.textContent).toContain("fibre-ray");
+  const id = container.querySelector("[data-problem-id]")!;
+  expect(id.querySelector("dt")?.textContent).toBe(g.id);
+  expect(id.querySelector("code")?.textContent).toBe("fibre-ray");
+  // A small icon button, named for what it does; nothing else shows beside the id.
+  const copyButton = id.querySelector("button")!;
+  expect(copyButton.getAttribute("aria-label")).toBe(en.join.copy);
+  expect(copyButton.textContent).toBe("");
   expect(row(container, g.pieces)).toBeUndefined(); // no pieces, no row
   // A proved problem takes no more answers: only the bounty button.
   const buttons = [...container.querySelectorAll("aside a")].map((a) => a.textContent).filter((t) => t === g.send || t === g.fund);

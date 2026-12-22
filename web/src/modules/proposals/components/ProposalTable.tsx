@@ -81,7 +81,7 @@ function ProposalTableView({ title, copy, locale, action, waiting, near }: Propo
 
   return (
     <section aria-labelledby="proposal-table" className="mt-6">
-      <h2 id="proposal-table" className="font-display text-lg font-bold">{title}</h2>
+      <h2 id="proposal-table" className="font-display text-2xl font-bold tracking-tight sm:text-3xl">{title}</h2>
       <div role="search" aria-label={copy.search} className="mt-3 space-y-3">
         <div className="relative">
           <Search aria-hidden className="pointer-events-none absolute start-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
@@ -146,20 +146,26 @@ function ProposalTableView({ title, copy, locale, action, waiting, near }: Propo
           <TableHeader>
             <TableRow>
               <TableHead className="ps-0">{copy.problem}</TableHead>
-              <TableHead>{copy.by}</TableHead>
+              <TableHead className="hidden md:table-cell">{copy.by}</TableHead>
               <TableHead className="hidden text-end sm:table-cell">{copy.votes}</TableHead>
               <TableHead className="hidden text-end sm:table-cell">{copy.bounty}</TableHead>
-              <TableHead>{copy.age}</TableHead>
-              {action && <TableHead><span className="sr-only">{action}</span></TableHead>}
+              <TableHead className="hidden sm:table-cell">{copy.age}</TableHead>
+              {action && <TableHead className="hidden sm:table-cell"><span className="sr-only">{action}</span></TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {page.rows.map((p) => (
               <TableRow key={p.id}>
-                <TableCell className="ps-0 whitespace-normal">
-                  <Link to={localePath(locale, `/problems/proposed/${p.id}`)} className="font-semibold hover:underline">{p.title}</Link>
+                <TableCell className="ps-0 py-3 whitespace-normal">
+                  <Link to={localePath(locale, `/problems/proposed/${p.id}`)} className="font-semibold leading-snug text-pretty hover:underline">{p.title}</Link>
+                  {/* Where the author and age columns are hidden, they sit under the title. */}
+                  <span className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground md:hidden" data-row-meta>
+                    <span>{p.author.handle}</span>
+                    <span aria-hidden className="sm:hidden">·</span>
+                    <span className="sm:hidden">{ageOf(p.createdAt, locale, now)}</span>
+                  </span>
                 </TableCell>
-                <TableCell>
+                <TableCell className="hidden md:table-cell">
                   <Link to={localePath(locale, `/u/${encodeURIComponent(p.author.handle)}`)} className="flex items-center gap-2 hover:underline">
                     <Avatar className="size-6">
                       <AvatarImage src={avatarOf(p.author.handle)} alt="" />
@@ -170,9 +176,9 @@ function ProposalTableView({ title, copy, locale, action, waiting, near }: Propo
                 </TableCell>
                 <TableCell className="hidden text-end tabular-nums sm:table-cell">{number.format(p.votes)}</TableCell>
                 <TableCell className="hidden text-end tabular-nums sm:table-cell">{p.bountyCents > 0 ? formatCents(p.bountyCents, locale) : "–"}</TableCell>
-                <TableCell className="whitespace-nowrap text-muted-foreground">{ageOf(p.createdAt, locale, now)}</TableCell>
+                <TableCell className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">{ageOf(p.createdAt, locale, now)}</TableCell>
                 {action && (
-                  <TableCell className="text-end">
+                  <TableCell className="hidden text-end sm:table-cell">
                     <Button asChild size="sm" variant="outline"><Link to={localePath(locale, `/problems/proposed/${p.id}`)}>{action}</Link></Button>
                   </TableCell>
                 )}

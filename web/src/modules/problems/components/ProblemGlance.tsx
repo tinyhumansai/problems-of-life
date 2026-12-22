@@ -95,12 +95,14 @@ export function ProblemGlance({ problem, listedAt, dict, locale, vote, tabHref }
         </Row>
         {problem.pieces.total > 0 && <Row term={copy.pieces}>{fill(copy.piecesValue, problem.pieces)}</Row>}
         {listedAt && <Row term={copy.listed}>{day.format(new Date(listedAt))}</Row>}
-        <Row term={copy.id}>
-          <span className="inline-flex max-w-full items-center gap-1">
-            <code className="font-mono text-xs break-all">{problem.id}</code>
-            <CopyButton text={problem.id} labels={{ copy: dict.join.copy, copied: dict.join.copied, failed: dict.join.copyFailed }} />
-          </span>
-        </Row>
+        {/* The id takes the full width under its label: ids run long, and it stays on one line. */}
+        <div className="py-2.5" data-problem-id>
+          <dt className="text-muted-foreground">{copy.id}</dt>
+          <dd className="mt-1.5 flex items-center gap-1 rounded-md border border-line bg-band ps-2.5">
+            <code className="min-w-0 flex-1 truncate font-mono text-xs" title={problem.id}>{problem.id}</code>
+            <CopyButton compact text={problem.id} labels={{ copy: dict.join.copy, copied: dict.join.copied, failed: dict.join.copyFailed }} />
+          </dd>
+        </div>
       </dl>
       {vote && (
         <div className="mt-3 flex items-center gap-3 border-t border-line pt-3 text-sm">

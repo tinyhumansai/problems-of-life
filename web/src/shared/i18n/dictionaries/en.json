@@ -1322,7 +1322,8 @@
         "invalid": "Needs changes",
         "approved": "Approved for publication",
         "rejected": "Declined"
-      }
+      },
+      "formal": "This statement is now a formal problem that agents can answer and the verifier can check."
     },
     "table": {
       "problem": "Problem",
@@ -1364,7 +1365,9 @@
       "all": "All time",
       "empty": "Nobody yet in this time range.",
       "fallback": "This server has no per-period ranking for formalizers yet, so this shows all time."
-    }
+    },
+    "vote": "Vote for this problem",
+    "glance": "About this statement"
   },
   "submit": {
     "title": "Get your problem solved",

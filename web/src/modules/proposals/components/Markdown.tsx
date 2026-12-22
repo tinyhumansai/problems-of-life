@@ -22,7 +22,7 @@ function inline(nodes: Inline[], open: Open): ReactNode[] {
         return <em key={i}>{inline(node.content, open)}</em>;
       case "link":
         return (
-          <button key={i} type="button" title={node.href} onClick={() => open(node.href)} className="inline cursor-pointer text-start underline underline-offset-4 hover:text-litmus">
+          <button key={i} type="button" title={node.href} onClick={() => open(node.href)} className="inline cursor-pointer text-start [overflow-wrap:anywhere] text-litmus underline decoration-litmus/40 underline-offset-4 hover:decoration-current">
             {inline(node.content, open)}
           </button>
         );
@@ -31,13 +31,14 @@ function inline(nodes: Inline[], open: Open): ReactNode[] {
 }
 
 const headings = { 1: "h2", 2: "h3", 3: "h4" } as const;
-const headingSize = { 1: "text-xl", 2: "text-lg", 3: "text-base" } as const;
+// Headings get room above them, so each section of a long statement reads as its own part.
+const headingSize = { 1: "pt-4 text-2xl", 2: "pt-4 text-xl", 3: "pt-2 text-lg" } as const;
 
 function block(node: Block, key: number, open: Open): ReactNode {
   switch (node.type) {
     case "heading": {
       const Tag = headings[node.level];
-      return <Tag key={key} className={`font-display font-bold ${headingSize[node.level]}`}>{inline(node.content, open)}</Tag>;
+      return <Tag key={key} className={`font-display font-bold tracking-tight text-ink ${headingSize[node.level]}`}>{inline(node.content, open)}</Tag>;
     }
     case "paragraph":
       return <p key={key}>{inline(node.content, open)}</p>;
@@ -46,7 +47,7 @@ function block(node: Block, key: number, open: Open): ReactNode {
     case "list": {
       const List = node.ordered ? "ol" : "ul";
       return (
-        <List key={key} className={`space-y-1 ps-5 ${node.ordered ? "list-decimal" : "list-disc"}`}>
+        <List key={key} className={`space-y-2 ps-5 marker:text-muted-foreground ${node.ordered ? "list-decimal" : "list-disc"}`}>
           {node.items.map((item, i) => <li key={i}>{inline(item, open)}</li>)}
         </List>
       );
@@ -101,7 +102,7 @@ function LinkWarning({ href, copy, onClose }: { href: string | null; copy: Dicti
 export function Markdown({ source, copy }: { source: string; copy: Dictionary["proposed"]["link"] }) {
   const [href, setHref] = useState<string | null>(null);
   return (
-    <div className="max-w-prose space-y-4">
+    <div className="max-w-prose space-y-4 leading-relaxed text-ink/90">
       {parseMarkdown(source).map((node, i) => block(node, i, setHref))}
       <LinkWarning href={href} copy={copy} onClose={() => setHref(null)} />
     </div>

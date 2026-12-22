@@ -69,6 +69,17 @@ describe("ProposalTable", () => {
     expect(container.textContent).toContain(copy.range.replace("{from}", "11").replace("{to}", "12").replace("{total}", "12"));
   });
 
+  // On a phone the author and age columns are hidden, and both sit under the title instead.
+  it("keeps each row's author and age under its title for narrow screens", async () => {
+    serve();
+    const { container } = await render(<ProposalTable title="Statements" copy={copy} locale="en" />);
+    await settle();
+    const meta = container.querySelector("tbody tr td:first-child [data-row-meta]");
+    expect(meta?.classList.contains("md:hidden")).toBe(true);
+    expect(meta?.textContent).toContain("author-1");
+    expect(container.querySelector("thead th:nth-child(2)")?.classList.contains("md:table-cell")).toBe(true);
+  });
+
   // Regression: /formalize listed statements already formalized and published (61 on 2026-12-18). It
   // asks for only those still waiting; /submit's list asks for every approved statement.
   it("asks for only the statements still waiting when told to, as /formalize does", async () => {

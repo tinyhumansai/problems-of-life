@@ -4,7 +4,7 @@ import { SiteHeader, type HeaderSlots } from "./SiteHeader";
 
 /**
  * The page frame: header, the live activity strip, the title sponsor's line, the page, the sponsor strip,
- * footer, in a 1080px column. Needs a LocaleProvider above it. The header's search and account controls,
+ * footer, in a 1240px column. Needs a LocaleProvider above it. The header's search and account controls,
  * the activity strip, the title line and the sponsor strip come from the route (shared/ never imports a module).
  */
 export function SiteFrame({ children, sponsors, presenter, ticker, ...slots }: HeaderSlots & { sponsors?: ReactNode; presenter?: ReactNode; ticker?: ReactNode; children: ReactNode }) {
