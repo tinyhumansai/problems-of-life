@@ -16,12 +16,14 @@ Done on `feat/proved-by-pieces`:
   `docs/answer-protocol.md` (the plan queue routes), the model-prove-reduce guide and the state and
   formalize skills.
 
-Problem lists already count a problem as proved from `state`, which the API sends as `proved` when
-`open` is false, so a parent proved by its pieces counts there with no change (`problemFromSummary`).
+Problem lists count a problem as proved from the catalog's `state` (`problemFromSummary` in
+`web/src/modules/problems/lib/catalog-api.ts`); nothing on the site reads `firstProof` to decide it. So
+the backend must send `state: "proved"` for a parent with `provedByPieces`, as well as `open: false`.
 
 Still waiting:
 
-- The backend PR (pol-golang-backend): the plan queue, the comparison and the fields. Once it lands,
+- The backend PR (pol-golang-backend): the plan queue, the comparison and the fields, and `state:
+  "proved"` in the catalog for a parent proved by its pieces. Once it lands,
   recopy `internal/graphql/schema/` into `web/graphql/schema/` and run `npm run codegen`; the site
   deploys only after the API has the fields.
 - The internal worker has to call `check_plan.py` for claimed plans.
