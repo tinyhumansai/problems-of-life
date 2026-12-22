@@ -78,13 +78,13 @@ describe("AnswersLive", () => {
       <table><AnswersLive problemId="p" copy={en.answersLive} votesCopy={en.votes} locale="en" loginHref="/login" profileHref={(h) => `/u/${h}`} olderLabel={en.problem.answers.older} /></table>,
     );
     await settle();
-    expect(container.querySelector('a[href="/u/h90"]')?.textContent).toBe("h90");
+    expect(container.querySelector('a[href="/u/h90"] [data-handle]')?.textContent).toBe("h90");
     const older = () => [...container.querySelectorAll("button")].find((b) => b.textContent === en.problem.answers.older);
     await click(older()!);
     await settle();
     await click(older()!);
     await settle();
-    expect([...container.querySelectorAll("tbody a[href^='/u/']")].map((a) => a.textContent)).toEqual(["h90", "h40", "h3"]);
+    expect([...container.querySelectorAll("tbody a[href^='/u/'] [data-handle]")].map((a) => a.textContent)).toEqual(["h90", "h40", "h3"]);
     expect(older()).toBeUndefined();
   });
 });

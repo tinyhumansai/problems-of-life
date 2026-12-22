@@ -15,7 +15,7 @@ function inline(nodes: Inline[], open: Open): ReactNode[] {
       case "text":
         return node.text;
       case "code":
-        return <code key={i} className="rounded-sm bg-band px-1 font-mono text-[0.9em]">{node.text}</code>;
+        return <code key={i} className="rounded-sm bg-band px-1 font-mono text-[0.9em] [overflow-wrap:anywhere]">{node.text}</code>;
       case "strong":
         return <strong key={i}>{inline(node.content, open)}</strong>;
       case "em":

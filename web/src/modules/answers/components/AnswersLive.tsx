@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMyVotes, VoteButton } from "@/modules/votes";
-import { Badge, Skeleton, TableBody, TableCell, TableRow } from "@/shared/design-system";
+import { Avatar, AvatarFallback, AvatarImage, Badge, Skeleton, TableBody, TableCell, TableRow } from "@/shared/design-system";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { graphql, ProblemAnswersDocument, useQuery } from "@/shared/graphql";
 import { useArrivals, useReducedMotion } from "@/shared/time";
@@ -26,6 +26,23 @@ interface AnswersLiveProps {
 }
 
 const PAGE = 50;
+
+const avatarOf = (handle: string) => `https://github.com/${encodeURIComponent(handle)}.png?size=40`;
+
+/** A verdict's look; the words are always there too, so colour is never the only signal. */
+const verdictStyle: Record<ProblemAnswers["answers"][number]["status"], string> = {
+  proved: "border-proved/30 bg-proved-soft text-proved",
+  not_proved: "border-line text-muted-foreground",
+  error: "border-line text-muted-foreground",
+  pending: "border-litmus/30 bg-litmus-soft text-litmus",
+  claimed: "border-litmus/30 bg-litmus-soft text-litmus",
+};
+
+/**
+ * Which columns a narrow screen keeps: who, the verdict and the votes. The date moves under the name, and
+ * the receipt number waits for a wider screen. AnswersTable's header uses the same classes.
+ */
+export const answerColumns = { when: "hidden sm:table-cell", receipt: "hidden md:table-cell" } as const;
 
 export function AnswersLive({ problemId, copy, votesCopy, locale, loginHref, profileHref, olderLabel }: AnswersLiveProps) {
   // The newest page. Verdicts arrive within minutes: it asks again every 30 seconds while the page is in
@@ -90,21 +107,30 @@ export function AnswersLive({ problemId, copy, votesCopy, locale, loginHref, pro
         const isNew = arrived.has(`${a.seq}:${a.status}`);
         return (
           <TableRow key={a.seq} data-seq={a.seq} className={`hover:bg-transparent ${isNew ? "arrived" : ""}`}>
-            <TableCell className="py-3 ps-0 font-mono text-sm">
-              <Link to={profileHref(a.handle)} className="font-semibold underline-offset-4 hover:underline">{a.handle}</Link>
+            <TableCell className="py-3 ps-0 text-sm">
+              <Link to={profileHref(a.handle)} className="inline-flex max-w-full items-center gap-2 font-mono font-semibold underline-offset-4 hover:underline">
+                <Avatar className="size-6" aria-hidden>
+                  <AvatarImage src={avatarOf(a.handle)} alt="" />
+                  <AvatarFallback>{a.handle.slice(0, 1).toUpperCase()}</AvatarFallback>
+                </Avatar>
+                <span className="truncate" data-handle>{a.handle}</span>
+              </Link>
+              <span className="mt-1 block text-xs text-muted-foreground sm:hidden">{date.format(new Date(a.receivedAt))} · #{a.seq}</span>
             </TableCell>
             <TableCell className="text-sm whitespace-normal">
-              <Badge variant="outline" className="rounded-sm">{copy.status[a.status]}</Badge>
-              {isNew && reduced && <Badge variant="outline" className="ms-1 rounded-sm">{copy.new}</Badge>}
-              {credit && (
-                <span className="mt-1 block">
-                  {credit}
-                  {a.provisional && <span className="text-muted-foreground"> ({copy.provisional})</span>}
-                </span>
-              )}
+              <span className="flex flex-wrap items-center gap-1.5">
+                <Badge variant="outline" className={`rounded-sm font-semibold ${verdictStyle[a.status]}`} data-verdict={a.status}>{copy.status[a.status]}</Badge>
+                {credit && (
+                  <span className="text-xs font-semibold" data-credit={a.credit}>
+                    {credit}
+                    {a.provisional && <span className="font-normal text-muted-foreground"> ({copy.provisional})</span>}
+                  </span>
+                )}
+                {isNew && reduced && <Badge variant="outline" className="rounded-sm">{copy.new}</Badge>}
+              </span>
             </TableCell>
-            <TableCell className="text-sm text-muted-foreground">{date.format(new Date(a.receivedAt))}</TableCell>
-            <TableCell className="font-mono text-sm">#{a.seq}</TableCell>
+            <TableCell className={`text-sm text-muted-foreground ${answerColumns.when}`}>{date.format(new Date(a.receivedAt))}</TableCell>
+            <TableCell className={`font-mono text-sm text-muted-foreground ${answerColumns.receipt}`}>#{a.seq}</TableCell>
             <TableCell className="py-2">
               <VoteButton key={`${id}:${isVoted}`} target="answer" id={id} votes={a.votes ?? 0} voted={isVoted} copy={votesCopy} loginHref={loginHref} />
             </TableCell>
@@ -144,8 +170,8 @@ function LoadingRows({ label }: { label: string }) {
             <Skeleton inline className={`h-3.5 ${width}`} />
           </TableCell>
           <TableCell className="text-sm"><Skeleton inline className="h-5 w-20" /></TableCell>
-          <TableCell className="text-sm"><Skeleton inline className="h-3.5 w-32" /></TableCell>
-          <TableCell className="text-sm"><Skeleton inline className="h-3.5 w-8" /></TableCell>
+          <TableCell className={`text-sm ${answerColumns.when}`}><Skeleton inline className="h-3.5 w-32" /></TableCell>
+          <TableCell className={`text-sm ${answerColumns.receipt}`}><Skeleton inline className="h-3.5 w-8" /></TableCell>
           <TableCell className="py-2"><Skeleton className="size-11" /></TableCell>
         </TableRow>
       ))}

@@ -422,7 +422,8 @@ export function CodeViewer({ files, copy, label, actions, deepLink = false, expl
       className={`flex flex-col overflow-hidden border border-line bg-band text-sm ${expanded ? "fixed inset-0 z-50 rounded-none bg-paper" : `relative scroll-mt-28 rounded-lg md:scroll-mt-20 ${className}`}`}
     >
       <div className="flex flex-wrap items-stretch border-b border-line bg-surface">
-        <ul aria-label={copy.openFiles} className="flex min-w-0 flex-1 overflow-x-auto">
+        {/* The open files keep room for a full name (20rem): in a narrow column the buttons wrap below. */}
+        <ul aria-label={copy.openFiles} className="flex min-w-[min(100%,20rem)] flex-1 overflow-x-auto">
           {tabs.map((path) => {
             const f = byPath.get(path);
             return (

@@ -1,14 +1,16 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { polCommands, ProofsSection, ProvedByBadge, useProofs } from "@/modules/answers";
 import { Alert, AlertDescription, Badge, CodeBlock, Command } from "@/shared/design-system";
+import { ProblemAnswersDocument, useQuery } from "@/shared/graphql";
 import { localePath, type Locale } from "@/shared/i18n";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { answerCommands } from "../lib/answer-commands";
 import { useTotumVersion } from "../lib/use-catalog";
 import type { Problem } from "../types";
 import { AnswersTable } from "./AnswersTable";
+import { glanceAnswers, ProblemGlance } from "./ProblemGlance";
 import { ProblemPieces } from "./ProblemPieces";
 import { ProblemProgram } from "./ProblemProgram";
 import { ProblemPoints } from "./ProblemPoints";
@@ -24,6 +26,10 @@ interface ProblemDetailProps {
   vote?: ReactNode;
   bounty?: ReactNode;
   banner?: ReactNode;
+  /** When it was listed (ISO), for the facts beside the page. */
+  listedAt?: string | null;
+  /** The proposed statement's page, when this problem came from one. */
+  proposedHref?: string | null;
 }
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -37,7 +43,26 @@ function Section({ id, title, children }: { id: string; title: string; children:
 
 const textLink = "underline decoration-line underline-offset-4 hover:decoration-current";
 
-export function ProblemDetail({ problem, others, dict, locale, loginHref, vote, bounty, banner }: ProblemDetailProps) {
+/** A summary longer than this many characters opens cut to five lines, with a button for the rest. */
+export const longSummary = 360;
+
+/** The summary under the title: whole when short; cut to five lines with "Show all" when long. */
+function Summary({ text, more, less }: { text: string; more: string; less: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > longSummary;
+  return (
+    <div className="mt-4 max-w-prose">
+      <p id="problem-summary" className={`text-base leading-relaxed text-muted-foreground sm:text-lg ${long && !open ? "line-clamp-5" : ""}`}>{text}</p>
+      {long && (
+        <button type="button" aria-expanded={open} aria-controls="problem-summary" onClick={() => setOpen((o) => !o)} className={`mt-2 min-h-9 text-sm font-semibold text-ink ${textLink}`}>
+          {open ? less : more}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function ProblemDetail({ problem, others, dict, locale, loginHref, vote, bounty, banner, listedAt = null, proposedHref = null }: ProblemDetailProps) {
   const { hash, pathname, search } = useLocation();
   useEffect(() => {
     // The catalog can load after the router first tries to reach the section.
@@ -48,6 +73,9 @@ export function ProblemDetail({ problem, others, dict, locale, loginHref, vote, 
   const commands = answerCommands("problem.totum.py", useTotumVersion());
   const labels = { copy: dict.join.copy, copied: dict.join.copied, failed: dict.join.copyFailed };
   const proofs = useProofs(problem.id);
+  // The same query and variables as the facts panel and the answers tab: one cache entry.
+  const answers = useQuery(ProblemAnswersDocument, { id: problem.id, limit: glanceAnswers.limit }).state;
+  const sent = answers.kind === "ready" ? (answers.data.problemAnswers?.counts.sent ?? null) : null;
   const provedBy = proofs.kind === "ready" ? proofs.data.provedBy : null;
   const profileHref = (handle: string) => localePath(locale, `/u/${encodeURIComponent(handle)}`);
   const related = new Map(others.map((item) => [item.id, item]));
@@ -72,6 +100,9 @@ export function ProblemDetail({ problem, others, dict, locale, loginHref, vote, 
     return next.toString();
   }
 
+  const tabHref = (tab: (typeof tabs)[number][0]) => ({ pathname, search: tabSearch(tab) });
+  const long = problem.title.length > 90;
+
   return (
     <article className="min-w-0 pt-6 sm:pt-10">
       <Link to={localePath(locale, "/problems")} className="inline-flex min-h-9 items-center gap-2 text-sm text-muted-foreground hover:text-ink">
@@ -81,13 +112,16 @@ export function ProblemDetail({ problem, others, dict, locale, loginHref, vote, 
 
       {banner}
 
-      <header id="overview" className="mt-4 scroll-mt-28 md:scroll-mt-20 sm:mt-7">
+      {/* One column on a phone (title, facts, tabs); on a wide screen the facts stay beside the page. */}
+      <div className="mt-4 grid gap-x-12 gap-y-8 sm:mt-7 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <header id="overview" className="min-w-0 scroll-mt-28 md:scroll-mt-20 lg:col-start-1">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
           <StatusMark status={problem.status} label={dict.status[problem.status]} />
           <span>{dict.problems.topic[problem.topic]}</span>
           {problem.kind === "pipeline-test" && <Badge variant="outline">{dict.problems.kind["pipeline-test"]}</Badge>}
+          {proposedHref && <Link to={proposedHref} className={textLink}>{copy.glance.proposal}</Link>}
         </div>
-        <h1 className="mt-4 max-w-4xl font-display text-4xl leading-tight font-bold tracking-tight text-balance sm:text-6xl">
+        <h1 className={`mt-4 max-w-4xl font-display leading-tight font-bold tracking-tight text-balance break-words ${long ? "text-3xl sm:text-5xl" : "text-4xl sm:text-6xl"}`}>
           {problem.title}
         </h1>
         {provedBy && (
@@ -95,7 +129,7 @@ export function ProblemDetail({ problem, others, dict, locale, loginHref, vote, 
             <ProvedByBadge proof={provedBy} copy={dict.proofs} locale={locale} profileHref={profileHref} />
           </div>
         )}
-        <p className="mt-4 max-w-prose text-base leading-relaxed text-muted-foreground sm:text-lg">{problem.proves}</p>
+        {problem.proves && <Summary text={problem.proves} more={copy.summary.more} less={copy.summary.less} />}
         {problem.kind === "pipeline-test" && (
           <Alert role="note" className="mt-5 max-w-prose border-0 border-s-4 border-litmus bg-litmus-soft py-2 ps-3">
             <AlertDescription className="text-ink">{copy.testNote}</AlertDescription>
@@ -106,22 +140,35 @@ export function ProblemDetail({ problem, others, dict, locale, loginHref, vote, 
             <Link to={localePath(locale, `/problems/${problem.parent}?tab=reduction`)} className={`text-sm font-semibold ${textLink}`}>
               {copy.piece.of.replace("{title}", parentTitle || problem.parent)}
             </Link>
-            {problem.gap && <CodeBlock python source={`sorry(${JSON.stringify(problem.gap)})`} className="mt-2" />}
+            {problem.gap && (
+              <details className="mt-2 text-sm">
+                <summary className="cursor-pointer text-muted-foreground hover:text-ink">{copy.piece.gap}</summary>
+                <CodeBlock python source={`sorry(${JSON.stringify(problem.gap)})`} className="mt-2" />
+              </details>
+            )}
           </div>
         )}
       </header>
 
-      <nav aria-label={copy.tabs.label} className="mt-6 border-b border-line sm:mt-8">
+      <div className="min-w-0 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
+        <ProblemGlance problem={problem} listedAt={listedAt} dict={dict} locale={locale} vote={vote} tabHref={(tab) => tabHref(tab)} />
+      </div>
+
+      <div className="min-w-0 lg:col-start-1">
+      <nav aria-label={copy.tabs.label} className="border-b border-line">
         <ul className="flex gap-x-4 overflow-x-auto whitespace-nowrap sm:gap-x-8">
           {tabs.map(([tab, , label]) => (
             <li key={tab}>
               <Link
-                to={{ pathname, search: tabSearch(tab) }}
+                to={tabHref(tab)}
                 preventScrollReset
                 aria-current={active === tab ? "page" : undefined}
-                className="inline-flex min-h-11 items-center border-b-2 border-transparent px-0.5 text-sm font-semibold text-muted-foreground hover:text-ink focus-visible:-outline-offset-2 aria-[current=page]:border-litmus aria-[current=page]:text-ink"
+                className="inline-flex min-h-11 items-center gap-1.5 border-b-2 border-transparent px-0.5 text-sm font-semibold text-muted-foreground hover:text-ink focus-visible:-outline-offset-2 aria-[current=page]:border-litmus aria-[current=page]:text-ink"
               >
                 {label}
+                {tab === "contributors" && sent !== null && sent > 0 && (
+                  <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground" data-tab-count>{sent}</span>
+                )}
               </Link>
             </li>
           ))}
@@ -211,10 +258,11 @@ export function ProblemDetail({ problem, others, dict, locale, loginHref, vote, 
                   {bounty}
                 </div>
               </details>
-              {vote && <div className="flex items-center gap-3 py-3">{vote}<span className="text-sm text-muted-foreground">{copy.contribute.vote}</span></div>}
             </div>
           </Section>
         )}
+      </div>
+      </div>
       </div>
     </article>
   );

@@ -299,12 +299,16 @@
       "body": "Totum prints this statement in the proof certificate. To pass, the certificate must match it line for line."
     },
     "program": {
-      "title": "problem.totum.py",
+      "title": "The problem",
+      "file": "problem.totum.py",
+      "lines": "{count} lines",
       "body": "The problem is written in Totum Python. Each sorry marks a step that still needs a proof.",
       "raw": "Open raw Python file",
       "loading": "Loading the Python file…",
       "error": "The Python file could not be loaded. Try again in a minute.",
-      "missing": "The Python file has not been published yet."
+      "missing": "The Python file has not been published yet.",
+      "more": "Show the whole program",
+      "less": "Show less"
     },
     "answer": {
       "title": "Check and submit an answer",
@@ -336,7 +340,8 @@
       "contribute": "Contribute"
     },
     "piece": {
-      "of": "A piece of {title}"
+      "of": "A piece of {title}",
+      "gap": "The step it fills"
     },
     "pieces": {
       "title": "Reduction",
@@ -348,6 +353,32 @@
       "noneBody": "To split the problem, write a reduction.totum.py with one sorry for each missing step. Add a smaller problem for each step so people can work on them in parallel.",
       "guide": "How to write a reduction",
       "viewer": "The plan, the problem and its pieces"
+    },
+    "glance": {
+      "label": "About this problem",
+      "title": "At a glance",
+      "status": "Status",
+      "topic": "Topic",
+      "answers": "Answers",
+      "sent": "{count} sent",
+      "proved": "{count} proved",
+      "waiting": "{count} being checked",
+      "noAnswers": "None yet",
+      "firstProof": "First proof",
+      "bounty": "Bounty",
+      "noBounty": "None yet",
+      "pieces": "Pieces",
+      "piecesValue": "{proved} of {total} proved",
+      "votes": "Votes",
+      "listed": "Listed",
+      "id": "Problem id",
+      "send": "Send an answer",
+      "fund": "Add to the bounty",
+      "proposal": "Proposed statement"
+    },
+    "summary": {
+      "more": "Show all",
+      "less": "Show less"
     }
   },
   "stated": {
