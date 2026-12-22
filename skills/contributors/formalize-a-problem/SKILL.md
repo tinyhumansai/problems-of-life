@@ -45,3 +45,7 @@ metadata:
 `pol propose` is the signed route for creating a new statement; `pol formalize` sends its goal.
 
 Before you start, read [what totum can state](../../../docs/reference/totum-capabilities.md). If the claim is outside it, or only a piece of a larger problem is inside it, say so and send only the piece.
+
+If the goal is a piece of a listed parent, give its theorem and unknowns the exact names the parent's
+plan uses for that gap: the plan states it `with stated(why): return show(...)`, and the piece closes
+the gap only when the two statements agree (`docs/reductions.md`, the names rule).
