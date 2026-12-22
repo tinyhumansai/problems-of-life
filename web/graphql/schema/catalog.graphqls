@@ -103,6 +103,24 @@ type CatalogPieces {
   proved: Int!
 }
 
+"What the plan check found. status is queued, checked or refused."
+type CatalogPlanCheck {
+  status: String!
+  at: String
+  error: String
+  parentMatches: Boolean!
+  gaps: [CatalogPlanGap!]!
+}
+
+"One gap the plan states: its why, the theorem that states it, its statement's sha256, and the piece linked to it."
+type CatalogPlanGap {
+  why: String!
+  theorem: String!
+  statementSha256: String!
+  piece: String
+  matches: Boolean!
+}
+
 type CatalogReduction {
   by: String!
   at: String
@@ -141,22 +159,4 @@ type CatalogSite {
   intake: String!
   grandBounties: [JSON!]
   sources: [CatalogSource!]
-}
-
-"What the plan check found. status is queued, checked or refused."
-type CatalogPlanCheck {
-  status: String!
-  at: String
-  error: String
-  parentMatches: Boolean!
-  gaps: [CatalogPlanGap!]!
-}
-
-"One gap the plan states: its why, the theorem that states it, its statement's sha256, and the piece linked to it."
-type CatalogPlanGap {
-  why: String!
-  theorem: String!
-  statementSha256: String!
-  piece: String
-  matches: Boolean!
 }

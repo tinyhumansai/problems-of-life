@@ -40,6 +40,11 @@ type ProblemLimits {
   memoryMb: Int!
 }
 
+"When a problem was proved from its pieces (docs/api.md, \"Proved by pieces\")."
+type ProvedByPieces {
+  at: String!
+}
+
 type Reduction {
   by: String!
   at: String
@@ -147,9 +152,6 @@ type LeaderboardRow {
   boost: Float!
   wallet: String
   tiny: Float
-}
-
-"When a problem was proved from its pieces (docs/reductions.md)."
-type ProvedByPieces {
-  at: String!
+  "Places moved since the first leaderboard read of today (UTC), for the same sort and window. Positive is up. Null when that read did not rank this account."
+  rankChange: Int
 }
