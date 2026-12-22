@@ -75,3 +75,20 @@ Order: 1, then 2 (it calls 1), then 3. Each is one pull request, merged after th
   version supports the plans the certificate checker puts in `resting`, and says so when a plan is refused.
 - totum checks by computing: its `sorry` page says a proof can be weaker than in Lean. This changes nothing
   about how a piece is judged; it only joins judged pieces.
+
+## The contract (API and site build against this)
+
+**Worker ↔ API** (WORKER_TOKEN, like `/api/formalizations/claim`):
+- `POST /api/plans/claim` → `{jobs: [{id, lease, totum, plan, theorem}]}`: `id` the parent, `plan` its
+  reduction.totum.py, `theorem` its theorem name, `totum` the spec the judges use.
+- `POST /api/plans/{id}/report` with `plan_check.py`'s output: `{lease, parent: {theorem, statement,
+  statementSha256}, gaps: [{why, theorem, statement, statementSha256}]}` or `{lease, error}`. A report for a
+  lease that is gone, or for a plan that changed since the claim, is ignored (200, `{stale: true}`).
+
+**Public reads**, REST and GraphQL with the same names:
+- `ProblemView` / GraphQL `Problem`: `provedByPieces: {at}` or null. When set, `open` is false.
+- Catalog detail / GraphQL `CatalogDetail`: `provedByPieces: {at}` or null, and `planCheck` or null (no plan):
+  `{status: "queued" | "checked" | "refused", at, error, parentMatches, gaps: [{why, theorem,
+  statementSha256, piece, matches}]}`. `piece` is the linked piece's id or null; `matches` is true when that
+  piece's statementSha256 is the gap's. `parentMatches` is true when the parent statement's sha256 is the
+  parent's pinned one. `error` is the checker's refusal, or null.
