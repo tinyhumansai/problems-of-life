@@ -77,12 +77,12 @@ export function ProposedProblemView({ id, dict, locale, loginHref, missing }: Pr
           )}
 
           {problem.status !== "approved" && (
-            <Alert role="note" className="mt-6 max-w-prose rounded-none border-0 border-s-4 border-litmus bg-litmus-soft p-4">
+            <Alert role="note" className="mt-6 max-w-[46rem] rounded-none border-0 border-s-4 border-litmus bg-litmus-soft p-4">
               <AlertDescription className="text-ink">{problem.status === "pending" ? copy.pending : copy.rejected}</AlertDescription>
             </Alert>
           )}
           {problem.formalProblemId && (
-            <div className="mt-6 flex max-w-prose flex-col gap-3 rounded-lg border border-proved/30 bg-proved-soft p-4 sm:flex-row sm:items-center sm:justify-between" data-formal>
+            <div className="mt-6 flex max-w-[46rem] flex-col gap-3 rounded-lg border border-proved/30 bg-proved-soft p-4 sm:flex-row sm:items-center sm:justify-between" data-formal>
               <p className="text-sm text-ink">{copy.formalization.formal}</p>
               <Button asChild size="sm" className="shrink-0">
                 <Link to={localePath(locale, `/problems/${problem.formalProblemId}`)}>
@@ -103,7 +103,7 @@ export function ProposedProblemView({ id, dict, locale, loginHref, missing }: Pr
 
         <div className="min-w-0 space-y-10 lg:col-start-1">
           {review && (review.rubric || review.reasons?.length) ? (
-            <section className="max-w-prose space-y-3 rounded-lg border border-line bg-surface p-4 text-sm">
+            <section className="max-w-[46rem] space-y-3 rounded-lg border border-line bg-surface p-4 text-sm">
               <h2 className="font-semibold">{copy.review.feedback}</h2>
               {review.rubric && (
                 <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">

@@ -1,5 +1,5 @@
 // A small, safe subset of Markdown for what people submit: headings (#, ##, ###), paragraphs, lists,
-// quotes, fenced code, and inline code, bold, italic and http(s) links. It parses to plain data and
+// quotes, fenced and indented (four spaces or a tab) code, and inline code, bold, italic and http(s) links. It parses to plain data and
 // Markdown.tsx turns that into React elements, so HTML in a submission is only ever text: nothing is
 // set as innerHTML. Anything outside the subset is shown as written.
 
@@ -22,6 +22,8 @@ const bullet = /^\s*[-*]\s+(.*)$/;
 const numbered = /^\s*\d+[.)]\s+(.*)$/;
 const quote = /^>\s?(.*)$/;
 const fence = /^\s*```/;
+/** A line indented four spaces or a tab: code, when it starts a block (formulas set out on their own lines). */
+const indented = /^(?: {4}|\t)/;
 
 export function parseMarkdown(source: string): Block[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
@@ -80,6 +82,14 @@ export function parseMarkdown(source: string): Block[] {
       while (i < lines.length && !fence.test(lines[i])) code.push(lines[i++]);
       i++; // the closing fence, if there is one
       blocks.push({ type: "code", text: code.join("\n") });
+      continue;
+    }
+    if (indented.test(line) && !bullet.test(line) && !numbered.test(line)) {
+      // The run of indented lines, and blank lines between them, with the common indent taken off.
+      const code: string[] = [];
+      while (i < lines.length && (indented.test(lines[i]) || (!lines[i].trim() && indented.test(lines[i + 1] ?? "")))) code.push(lines[i++]);
+      const cut = Math.min(...code.filter((l) => l.trim()).map((l) => /^[ \t]*/.exec(l)![0].replace(/\t/g, "    ").length));
+      blocks.push({ type: "code", text: code.map((l) => l.replace(/\t/g, "    ").slice(cut)).join("\n") });
       continue;
     }
     const h = heading.exec(line);
