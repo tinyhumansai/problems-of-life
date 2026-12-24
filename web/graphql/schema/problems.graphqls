@@ -17,6 +17,8 @@ type Problem {
   gap: String
   children: [String!]
   reduction: Reduction
+  "Set when every piece is proved and totum checked that the plan gives this problem from them; open is then false."
+  provedByPieces: ProvedByPieces
 
   "GET /api/problems/{id}/answers for this problem."
   answers(limit: Int, before: Int): ProblemAnswers @related
@@ -36,6 +38,11 @@ type ProblemLimits {
   cpuSeconds: Int!
   wallSeconds: Int!
   memoryMb: Int!
+}
+
+"When a problem was proved from its pieces (docs/api.md, \"Proved by pieces\")."
+type ProvedByPieces {
+  at: String!
 }
 
 type Reduction {

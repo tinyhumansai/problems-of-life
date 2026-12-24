@@ -1,7 +1,7 @@
 import type { AnswerIntake } from "@/shared/answer-intake";
 import type { ApiResult } from "@/shared/api";
 import { CatalogListDocument, CatalogSiteDocument, errorAt, graphql, type CatalogListQuery, type CatalogSiteQuery, type ProblemPageQuery } from "@/shared/graphql";
-import type { Effort, GrandBounty, Kind, Problem, Reach, Reduction, Topic, UpcomingProblem } from "../types";
+import type { Effort, GrandBounty, Kind, PlanCheck, Problem, Reach, Reduction, Topic, UpcomingProblem } from "../types";
 
 // The problems are the API's, read with GraphQL (shared/graphql): the catalog's summaries
 // (graphql/catalog-list.graphql), one problem in full (the problem page's query) and the site data (the
@@ -62,6 +62,8 @@ export interface CatalogDetail extends CatalogSummary {
   entry?: Record<string, unknown>;
   credit?: string;
   sourceInfo: CatalogSource | null;
+  provedByPieces?: { at: string } | null;
+  planCheck?: PlanCheck | null;
 }
 
 export interface CatalogSite {
@@ -116,6 +118,8 @@ export function detailFromGraph(d: GraphDetail): CatalogDetail {
     entry: (d.entry ?? undefined) as Record<string, unknown> | undefined,
     credit: opt(d.credit),
     sourceInfo: d.sourceInfo,
+    provedByPieces: d.provedByPieces ?? null,
+    planCheck: d.planCheck ? { ...d.planCheck, status: d.planCheck.status as PlanCheck["status"], at: d.planCheck.at ?? null, error: d.planCheck.error ?? null } : null,
   };
 }
 
@@ -174,6 +178,8 @@ export function problemFromSummary(s: CatalogSummary): Problem {
     reduction: null,
     children: [],
     pieces: s.pieces ?? { total: 0, proved: 0 },
+    provedByPieces: null,
+    planCheck: null,
   };
 }
 
@@ -190,6 +196,8 @@ export function problemFromDetail(d: CatalogDetail): Problem {
     plan: d.plan ? d.plan.trimEnd() : null,
     reduction: d.reduction,
     children: d.children,
+    provedByPieces: d.provedByPieces ?? null,
+    planCheck: d.planCheck ?? null,
   };
 }
 
