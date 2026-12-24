@@ -90,3 +90,73 @@ it("says so when nothing waits", async () => {
   expect(container.textContent).toContain(en.queue.empty);
   unmount();
 });
+
+// Regression (review on #148): going back to "all" paired the answer-only page still on screen with the
+// new filter, so the proposal in the "all" answer was marked as new.
+it("marks nothing when a filter changes, even while the old page stays on screen", async () => {
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("fetch", fakeApi({
+    "GET /api/queue?limit=200": () => json(200, page(both)),
+    "GET /api/queue?limit=200&kind=answer": () => json(200, page([both[1]!])),
+  }));
+  const { container, unmount } = await render(view());
+  await settle();
+  const answers = () => [...container.querySelectorAll("button")].find((b) => b.textContent?.startsWith(en.queue.kinds.answer)) ?? null;
+  await click(answers());
+  await settle();
+  await click(answers());
+  await settle();
+  expect(container.querySelector("[data-item='c-aaaaaaaaaaaa']")).not.toBeNull();
+  expect(container.querySelector(".arrived")).toBeNull();
+  unmount();
+});
+
+// Regression (second review on #148): a refresh that resolves in the same update as a filter click was
+// labelled with the new filter, so the next filtered page marked its answers as new. Each page now carries
+// its own request's filter.
+it("labels a page with its own request's filter, even when a click lands in the same update", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
+  let round = 0;
+  let answer: (r: Response) => void = () => {};
+  const s2 = item({ kind: "answer", id: "s2", title: "Another", stage: "awaiting_check", link: "/problems/other" });
+  vi.stubGlobal("fetch", fakeApi({
+    "GET /api/queue?limit=200": () => (round++ === 0 ? json(200, page(both)) : new Promise<Response>((r) => { answer = r; })),
+    "GET /api/queue?limit=200&kind=answer": () => json(200, page([both[1]!, s2])),
+  }));
+  const { container, unmount } = await render(view());
+  await settle();
+  await act(async () => {
+    vi.advanceTimersByTime(refreshMs);
+  });
+  const answers = [...container.querySelectorAll("button")].find((b) => b.textContent?.startsWith(en.queue.kinds.answer))!;
+  await act(async () => {
+    answer(json(200, page(both)));
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    answers.click();
+  });
+  await settle();
+  expect(container.querySelector("[data-item='s2']")).not.toBeNull();
+  expect(container.querySelector(".arrived")).toBeNull();
+  unmount();
+});
+
+it("marks an item that arrives or moves stage between refreshes, and nothing on first load", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
+  let round = 0;
+  const later = [item({ stage: "awaiting_review" }), both[1]!, item({ kind: "answer", id: "s2", title: "Another", stage: "awaiting_check", link: "/problems/other" })];
+  vi.stubGlobal("fetch", fakeApi({ "GET /api/queue?limit=200": () => json(200, page(round++ === 0 ? both : later)) }));
+  const { container, unmount } = await render(view());
+  await settle();
+  expect(container.querySelector(".arrived")).toBeNull();
+  await act(async () => {
+    vi.advanceTimersByTime(refreshMs);
+  });
+  await settle();
+  const marked = (id: string) => container.querySelector(`[data-item='${id}']`)!.classList.contains("arrived");
+  expect(marked("s2")).toBe(true); // new
+  expect(marked("c-aaaaaaaaaaaa")).toBe(true); // moved from screening to review
+  expect(marked("s1")).toBe(false); // unchanged
+  unmount();
+});

@@ -4,6 +4,7 @@ import { useMyVotes, VoteButton } from "@/modules/votes";
 import { Badge, Skeleton, TableBody, TableCell, TableRow } from "@/shared/design-system";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { graphql, ProblemAnswersDocument, useQuery } from "@/shared/graphql";
+import { useArrivals, useReducedMotion } from "@/shared/time";
 import { answersFromGraph } from "../lib/from-graph";
 import { rankAnswers } from "../lib/rank-answers";
 import type { ProblemAnswers } from "../types";
@@ -39,6 +40,17 @@ export function AnswersLive({ problemId, copy, votesCopy, locale, loginHref, pro
   const [older, setOlder] = useState<{ rows: ProblemAnswers["answers"]; next: number | null; busy: boolean }>({ rows: [], next: null, busy: false });
   const voted = useMyVotes("answer");
 
+  // A row is marked for a moment when it arrives or its verdict changes while the page is open: the key
+  // carries the status, so "Waiting" turning into "Proved" is a new key.
+  const newest = state.kind === "ready" ? state.data.answers : null;
+  const arrived = useArrivals(newest?.map((a) => `${a.seq}:${a.status}`) ?? null);
+  const reduced = useReducedMotion();
+  // The first proof, if it lands during this visit. A problem already proved on arrival shows no line.
+  const first = state.kind === "ready" ? state.data.firstProof : undefined;
+  const [proofOnArrival, setProofOnArrival] = useState<"none" | "proved" | null>(null);
+  if (first !== undefined && proofOnArrival === null) setProofOnArrival(first ? "proved" : "none");
+  const provedNow = proofOnArrival === "none" && first ? first : null;
+
   const message = (text: string) => (
     <TableRow className="hover:bg-transparent">
       <TableCell colSpan={5} className="py-6 ps-0 whitespace-normal text-muted-foreground">{text}</TableCell>
@@ -64,17 +76,26 @@ export function AnswersLive({ problemId, copy, votesCopy, locale, loginHref, pro
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   return (
     <TableBody>
+      {provedNow && (
+        <TableRow className="arrived hover:bg-transparent">
+          <TableCell colSpan={5} className="py-3 ps-0 text-sm font-semibold whitespace-normal text-proved">
+            <span role="status">{copy.provedNow.replace("{handle}", provedNow.handle)}</span>
+          </TableCell>
+        </TableRow>
+      )}
       {rows.map((a) => {
         const credit = a.credit ? copy.credit[a.credit] : "";
         const id = String(a.seq); // an answer's vote id is its receipt number
         const isVoted = voted.has(id);
+        const isNew = arrived.has(`${a.seq}:${a.status}`);
         return (
-          <TableRow key={a.seq} className="hover:bg-transparent">
+          <TableRow key={a.seq} data-seq={a.seq} className={`hover:bg-transparent ${isNew ? "arrived" : ""}`}>
             <TableCell className="py-3 ps-0 font-mono text-sm">
               <Link to={profileHref(a.handle)} className="font-semibold underline-offset-4 hover:underline">{a.handle}</Link>
             </TableCell>
             <TableCell className="text-sm whitespace-normal">
               <Badge variant="outline" className="rounded-sm">{copy.status[a.status]}</Badge>
+              {isNew && reduced && <Badge variant="outline" className="ms-1 rounded-sm">{copy.new}</Badge>}
               {credit && (
                 <span className="mt-1 block">
                   {credit}

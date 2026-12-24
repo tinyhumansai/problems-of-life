@@ -7,15 +7,15 @@ import { useArrivals } from "./use-arrivals";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** Renders the hook in a bare root; `result.current` is its last value. */
-function renderHook(first: readonly string[] | null, ms?: number) {
+function renderHook(first: readonly string[] | null, ms?: number, scope0 = "") {
   const result = { current: new Set<string>() as ReadonlySet<string> };
-  function Probe({ ids }: { ids: readonly string[] | null }) {
-    result.current = useArrivals(ids, ms);
+  function Probe({ ids, scope = scope0 }: { ids: readonly string[] | null; scope?: string }) {
+    result.current = useArrivals(ids, ms, scope);
     return null;
   }
   const root = createRoot(document.createElement("div"));
   act(() => root.render(<Probe ids={first} />));
-  return { result, rerender: ({ ids }: { ids: readonly string[] | null }) => act(() => root.render(<Probe ids={ids} />)) };
+  return { result, rerender: ({ ids, scope }: { ids: readonly string[] | null; scope?: string }) => act(() => root.render(<Probe ids={ids} scope={scope} />)) };
 }
 
 describe("useArrivals", () => {
@@ -58,6 +58,25 @@ describe("useArrivals", () => {
     rerender({ ids: ["a"] });
     expect(result.current.size).toBe(0);
     rerender({ ids: ["b", "a"] });
+    expect([...result.current]).toEqual(["b"]);
+  });
+
+  it("takes the first list after a change of scope as a new baseline", () => {
+    const { result, rerender } = hook(["a"]);
+    rerender({ ids: ["b"], scope: "proposal" });
+    expect(result.current.size).toBe(0);
+    rerender({ ids: ["c", "b"], scope: "proposal" });
+    expect([...result.current]).toEqual(["c"]);
+  });
+
+  // Regression (review on #148): A, then B still loading (null), then back to A from the cache left the
+  // stored list equal to A's, so no baseline was set and the next change was swallowed.
+  it("sets a new baseline on returning to a scope whose list is cached", () => {
+    const { result, rerender } = hook(["a"], undefined, "day");
+    rerender({ ids: null, scope: "week" });
+    rerender({ ids: ["a"], scope: "day" });
+    expect(result.current.size).toBe(0);
+    rerender({ ids: ["b", "a"], scope: "day" });
     expect([...result.current]).toEqual(["b"]);
   });
 

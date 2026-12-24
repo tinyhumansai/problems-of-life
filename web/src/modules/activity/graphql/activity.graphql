@@ -2,6 +2,7 @@
 query Activity($limit: Int) {
   activity(limit: $limit) {
     generatedAt
+    waiting { proposals formalizations answers total atLeast }
     items {
       id
       kind

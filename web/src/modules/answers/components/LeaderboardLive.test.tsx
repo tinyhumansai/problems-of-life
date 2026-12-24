@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { graphql, LeaderboardRowsDocument, type LeaderboardRowsQuery } from "@/shared/graphql";
 import en from "@/shared/i18n/dictionaries/en.json";
 import { fakeApi, gql, loadingView, neverAnswers, render, settle } from "@/shared/testing/render";
 import { LeaderboardLive, useLeaderboard, type LeaderboardSort } from "./LeaderboardLive";
@@ -22,7 +24,13 @@ const board = (sort: LeaderboardSort, data: unknown) => ({
   },
 });
 
-const cells = (row: Element) => [...row.querySelectorAll("td")].map((td) => td.textContent);
+/** Each cell's text as a sighted reader sees it (the screen-reader copy of a number left out). */
+const cells = (row: Element) =>
+  [...row.querySelectorAll("td")].map((td) => {
+    const seen = td.cloneNode(true) as Element;
+    seen.querySelectorAll(".sr-only").forEach((n) => n.remove());
+    return seen.textContent;
+  });
 
 function LiveBoard({ sort }: { sort: LeaderboardSort }) {
   const state = useLeaderboard(sort);
@@ -94,5 +102,55 @@ describe("LeaderboardLive while it loads", () => {
     expect(view.status).toBe(en.leaderboard.loading);
     expect(view.statusHidden).toBe(true);
     expect(view.visibleText.trim()).toBe("");
+  });
+
+  it("marks a row whose points changed on the next answer, and only that row", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal("fetch", fakeApi(board("points", { rows })));
+    const { container } = await render(<LiveBoard sort="points" />);
+    await settle();
+    expect(container.querySelector(".arrived")).toBeNull();
+    // What the one-minute poll does: a new answer to the same question.
+    const next = [{ ...rows[0] }, { ...rows[1], points: 7 }];
+    await act(async () => graphql.prime(LeaderboardRowsDocument, { sort: "points", window: "24h" }, { leaderboard: { rows: next } } as LeaderboardRowsQuery));
+    await act(async () => new Promise((r) => setTimeout(r, 40)));
+    const ana = container.querySelector('tr[data-github-id="2"]')!;
+    expect(ana.classList.contains("arrived")).toBe(true);
+    expect(cells(ana)[2]).toContain("7");
+    expect(ana.textContent).toContain(en.leaderboard.changed);
+    expect(container.querySelector('tr[data-github-id="1"]')!.classList.contains("arrived")).toBe(false);
+  });
+
+  // Regression (review on #148): positions were kept in viewport terms, so scrolling between two orders
+  // was added to every row's slide. Each row sits 40 px below the one before; the page then scrolls 200 px.
+  it("slides a row that changed place by its move alone, whatever the scrolling", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal("requestAnimationFrame", () => 0); // hold the slide at its start
+    let scrolled = 0;
+    const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const place = this.tagName === "TR" ? [...this.parentElement!.children].indexOf(this) : 0;
+      return { top: 100 + place * 40 - scrolled } as DOMRect;
+    });
+    vi.stubGlobal("fetch", fakeApi(board("points", { rows })));
+    const { container } = await render(<LiveBoard sort="points" />);
+    await settle();
+    scrolled = 200;
+    const swapped = [{ ...rows[1], rank: 1, points: 40 }, { ...rows[0], rank: 2 }];
+    await act(async () => graphql.prime(LeaderboardRowsDocument, { sort: "points", window: "24h" }, { leaderboard: { rows: swapped } } as LeaderboardRowsQuery));
+    await act(async () => new Promise((r) => setTimeout(r, 40)));
+    expect((container.querySelector('tr[data-github-id="2"]') as HTMLElement).style.transform).toBe("translateY(40px)");
+    expect((container.querySelector('tr[data-github-id="1"]') as HTMLElement).style.transform).toBe("translateY(-40px)");
+    box.mockRestore();
+  });
+
+  it("shows how many places a row moved today, in words for screen readers, and nothing when unknown", async () => {
+    vi.stubGlobal("fetch", fakeApi(board("points", { rows: [{ ...rows[0], rankChange: 3 }, { ...rows[1], rankChange: -1 }, { ...rows[1], githubId: 3, handle: "new", rank: 3, rankChange: null }] })));
+    const { container } = await render(<LiveBoard sort="points" />);
+    await settle();
+    const [up, down, unknown] = [...container.querySelectorAll("tbody tr")];
+    expect(cells(up)[0]).toBe("13");
+    expect(up.querySelector(".sr-only")?.textContent).toBe("Up 3 today");
+    expect(down.querySelector("[data-rank-change] .sr-only")?.textContent).toBe("Down 1 today");
+    expect(unknown.querySelector("[data-rank-change]")).toBeNull();
   });
 });

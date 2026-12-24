@@ -36,6 +36,19 @@ describe("ProblemTable", () => {
     expect(chips(open)).toEqual([en.problems.catalog.statuses.open, en.problems.topic.chemistry]);
   });
 
+  it("says New this week on a problem listed in the last seven days, and not on an older one", async () => {
+    const day = 86_400_000;
+    const { container } = await render(table([
+      row({ id: "fresh", createdAt: new Date(Date.now() - 2 * day).toISOString() }),
+      row({ id: "old", createdAt: new Date(Date.now() - 8 * day).toISOString() }),
+      row({ id: "unknown", createdAt: null }),
+    ]));
+    const [fresh, old, unknown] = [...container.querySelectorAll("tbody tr")];
+    expect(fresh.textContent).toContain(en.problems.catalog.newThisWeek);
+    expect(old.textContent).not.toContain(en.problems.catalog.newThisWeek);
+    expect(unknown.textContent).not.toContain(en.problems.catalog.newThisWeek);
+  });
+
   it("shows the title and status text without a decorative strip", async () => {
     const { container } = await render(table([row({ status: "open" })]));
     const cell = container.querySelector("tbody td:first-child")!;

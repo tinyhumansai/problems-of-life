@@ -129,7 +129,7 @@ export function Leaderboard({ copy, items, locale, sort }: LeaderboardProps) {
                 </TableRow>
               </TableHeader>
               {showBoard || board.kind !== "ready" ? (
-                <LeaderboardLive copy={copy} columns={columns.length} state={board} locale={locale} />
+                <LeaderboardLive copy={copy} columns={columns.length} state={board} locale={locale} scope={`${sort}:${window}`} />
               ) : (
                 <TableBody className="[&_tr:last-child]:border-b">
                   <TableRow className="hover:bg-transparent">
