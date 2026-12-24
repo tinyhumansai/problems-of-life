@@ -1496,7 +1496,7 @@ def check_astronomy(theorem, data, model, nodes, local, assumptions, call, examp
     if any(uses_library(rate, definitions, "interacting_bodies", {"gravity"}) for rate in rate_nodes):
         candidates.add("interacting_bodies.gravity")
     if kind == "show":
-        for program in ("orbits", "spacetime", "curved_spacetime"):
+        for program in ("orbits", "spacetime", "curved_spacetime", "rotating_black_holes"):
             candidates.update(f"{program}.{name}" for name in LIBRARY[program]
                               if uses_library(call, definitions, program, {name}))
     original = astronomy_target(theorem, data)
