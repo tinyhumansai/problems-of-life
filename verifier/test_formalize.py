@@ -732,6 +732,26 @@ def the_pace_is_small():
         result = check(program, "astronomy")
         self.assertIn("rotating_black_holes.orbit_pace", result["constructs"])
 
+    def test_astronomy_refuses_rather_than_raises_when_a_candidate_cannot_be_perturbed(self):
+        """A candidate whose doubled value cannot be evaluated is skipped, not allowed to escape.
+
+        The candidates are sorted, so `rotating_black_holes.orbit_pace` is now tried first. Doubling it
+        here makes the goal's denominator zero, and without a handler that arithmetic error left
+        `check_astronomy` and reached the caller as an unreadable goal instead of a verdict -- and any
+        later candidate was never tried. The goal as written is fine: it is accepted under `physics`.
+        """
+        program = """from totum import *
+rb = use("rotating_black_holes")
+gap = unknown("gap")
+@theorem(example=[gap == exact("0.016")])
+def the_gap_is_positive():
+    with given(gap == exact("0.016"), example=[gap == exact("0.016")]):
+        return show(gap + 1 / (exact("0.016") - rb.orbit_pace(25, 0)) > 0)
+"""
+        check(program, "physics")
+        with self.assertRaisesRegex(Invalid, "gravity model"):
+            check(program, "astronomy")
+
     def test_astronomy_still_refuses_a_black_hole_law_that_does_not_drive_the_goal(self):
         """The gate perturbs each candidate and asks that the goal's target change.
 

@@ -1501,8 +1501,14 @@ def check_astronomy(theorem, data, model, nodes, local, assumptions, call, examp
                               if uses_library(call, definitions, program, {name}))
     original = astronomy_target(theorem, data)
     for candidate in sorted(candidates & model.constructs):
-        [changed] = evaluate(Goal(definitions, perturb=candidate), nodes, local, assumptions, [call], example,
-                             check_example=False)
+        try:
+            [changed] = evaluate(Goal(definitions, perturb=candidate), nodes, local, assumptions, [call], example,
+                                 check_example=False)
+        except (Invalid, ArithmeticError, ChemError):
+            # Only the perturbed goal failed: the goal as written was evaluated above, before this. A
+            # candidate whose doubled value cannot be evaluated has not been shown to change the target, so
+            # this moves to the next one and the refusal below still stands if none of them does.
+            continue
         target = astronomy_target(theorem, changed)
         if target is not None and original != target:
             return
