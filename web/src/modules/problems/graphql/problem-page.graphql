@@ -27,6 +27,8 @@ query ProblemPage($id: ID!) {
     gap
     reduction { by at }
     children
+    provedByPieces { at }
+    planCheck { status at error parentMatches gaps { why theorem statementSha256 piece matches } }
     createdAt
     entry
     credit

@@ -2,6 +2,8 @@
 
 import annotationlib
 import ast
+import contextlib
+import functools
 import inspect
 import io
 import json
@@ -14,7 +16,7 @@ import unicodedata
 from fractions import Fraction
 from pathlib import Path
 
-from totum import certificates, cos, exact, exp, library, log, pi, prover, prover_core, quantity, sin, sqrt, witness
+from totum import certificates, checker, cos, exact, exp, library, log, pi, prover, prover_core, quantity, sin, sqrt, witness
 from totum.orbits import _check_goal, _has_a_state, _how_long
 from totum.errors import ChemError
 from totum.evidence import gather, shown_here
@@ -52,6 +54,7 @@ LIBRARY = {
     "blast_waves": {"front_pressure", "front_speed"},
     "least_action": {"falling", "spring", "planet"},
     "hamiltonian_motion": {"spring", "planet"},
+    "bendixson_dulac": {"divergence"},
     "black_hole_paths": {"stretch_at_edge"},
     "rotating_black_holes": {"orbit_pace"},
     "galaxies": {"visible_speed"},
@@ -61,6 +64,8 @@ LIBRARY = {
     "waves": {"liquid_sound_speed"},
     "surfaces": {"curvature", "surface_energy"},
     "heat_flow": {"diffusivity", "rayleigh", "resistance"},
+    "energy_balance": {"mean_solar_flux", "absorbed_solar_flux"},
+    "greenhouse": {"one_layer_ground_temperature_fourth_power"},
     "convection": {"cooling_time_constant", "prandtl_number", "reynolds_number", "transfer_coefficient", "rigid_rayleigh_bound", "zuber_flux_to_the_fourth"},
     "diffusion": {"forgetting_time", "mean_square", "spread_rate"},
     "statistical_mechanics": {"mean_square_speed", "peak_wavelength"},
@@ -94,6 +99,7 @@ LIBRARY = {
     "cold_atoms": {"circulation_quantum", "recoil_limit"},
     "decoherence": {"visibility"},
     "open_systems": {"phase_time"},
+    "driven_atoms": {"optical_bloch_rates", "scattering_rate", "scattering_width", "stark_shift"},
     "fine_structure": {"lande_factor"},
     "shells": {"capacity"},
     "shell_model": {"spin_orbit"},
@@ -229,6 +235,8 @@ class Goal:
     def call(self, node):
         if isinstance(node.func, ast.Name) and node.func.id == "integral":
             return self.integral(node)
+        if isinstance(node.func, ast.Name) and node.func.id == "field":
+            return self.field(node)
         require(not node.keywords, "Use positional arguments for formulas and library calls.")
         if isinstance(node.func, ast.Name):
             name = node.func.id
@@ -255,11 +263,17 @@ class Goal:
                 require(self.measured and len(node.args) == 1,
                         'Use quantity("7 m") in given, for an unknown with a unit, and not in the goal.')
                 return quantity(string(node.args[0]))
-            functions = {"abs": abs, "cos": cos, "exp": exp, "log": log, "sin": sin, "sqrt": sqrt, "change": prover.change}
+            if name == "partial":
+                require(len(node.args) == 2, "Write partial(f, x): the formula, and the unknown to differentiate it by.")
+            functions = {"abs": abs, "cos": cos, "exp": exp, "log": log, "sin": sin, "sqrt": sqrt, "change": prover.change,
+                         "partial": prover_core.partial}
             if name in functions:
                 self.constructs.add(name)
                 return functions[name](*(self.read(arg) for arg in node.args))
             value = self.get(name)
+            if isinstance(value, prover_core.Field):
+                # A field of unknown shape, at a point: F(x - t). totum checks one formula per coordinate, in its unit.
+                return value(*(self.read(arg) for arg in node.args))
             force = self.forces.get(id(value))
             require(force is not None, "Only a force from a supported Totum model can be called by its variable.")
             result = value(*(self.read(arg) for arg in node.args))
@@ -300,6 +314,24 @@ class Goal:
         self.constructs.add("integral")
         ends = {kw.arg: self.read(kw.value) for kw in node.keywords}
         return prover.integral(self.read(node.args[0]), self.read(node.args[1]), **ends)
+
+    def field(self, node):
+        """totum's field of unknown shape, `field("F", "unit", of=[x, t], order=2)`: a scalar function of the named
+        coordinates with continuous derivatives through that order, whose value and derivatives at a point are
+        independent unknowns (totum's docs/adr/0105). The goal then holds for every such function."""
+        words = sorted(kw.arg for kw in node.keywords)
+        require(1 <= len(node.args) <= 2 and words == ["of", "order"],
+                'Write field("F", "unit", of=[x, t], order=2): the name, the unit, the coordinates and the order.')
+        name = string(node.args[0])
+        require(NAME.fullmatch(name) and name not in self.names, "Give each field its own plain name.")
+        order = next(kw.value for kw in node.keywords if kw.arg == "order")
+        require(isinstance(order, ast.Constant) and type(order.value) is int and 0 <= order.value <= 4,
+                "Give a field a whole order from 0 to 4.")
+        coordinates = self.read(next(kw.value for kw in node.keywords if kw.arg == "of"))
+        require(isinstance(coordinates, tuple) and coordinates, "Give a field its coordinates as a list of unknowns.")
+        self.names.add(name)
+        self.constructs.add("field")
+        return prover_core.field(name, *(string(arg) for arg in node.args[1:]), of=list(coordinates), order=order.value)
 
     def claims(self, nodes):
         values = [self.read(node) for node in nodes]
@@ -622,10 +654,12 @@ def parse(program):
                 "a docstring at the top of the file and one at the start of the theorem.")
         name = node.targets[0].id
         require(NAME.fullmatch(name) and name not in definitions
-                and name not in {"unknown","exact","use","abs","sqrt","change","integral","given","show","lasts","happens","joined","reaches",
+                and name not in {"unknown","exact","use","abs","sqrt","change","integral","field","partial","given","show","lasts",
+                                 "happens","joined","reaches",
                                  "tells","ending","says","sorry","stated","theorem","pi","quantity"},
                 "Use distinct, plain variable names that do not shadow Totum constructs.")
-        require(all(ref.id in definitions or ref.id in {"unknown","exact","use","abs","sqrt","change","integral","pi","ending","says"}
+        require(all(ref.id in definitions or ref.id in {"unknown","exact","use","abs","sqrt","change","integral","field","partial","pi",
+                                                                 "ending","says"}
                     for ref in ast.walk(node.value) if isinstance(ref, ast.Name)),
                 "Define each formula before it is used.")
         definitions[name] = node.value
@@ -661,8 +695,218 @@ def uses_library(node, definitions, program, functions):
     return False
 
 
+# --- The laws that a goal calls, without the rest of the library -----------------------------------------------
+#
+# `use("kinetics")` runs the whole program and every program under it: each theorem, and each formula tried again
+# against its simulation. For most of LIBRARY that takes from 14 seconds to 5 minutes, and a check has 15 seconds, so a
+# goal on kinetics, gases or orbits could never pass. Rendering a goal proves nothing: it needs the formulas only.
+# So a goal gets the statements of the pinned library that its laws are built from, run by totum as they are written, and
+# the theorems and trials beside them are left out. The release's own tests run those, and the judges run the whole
+# library on every answer.
+
+
+class NotCut(Exception):
+    """A library program is written in a way that the reader below does not follow, so it has to run whole."""
+
+
+def bound_names(node):
+    """The names that one top-level statement of a library program defines."""
+    if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+        return {node.name}
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        return {(one.asname or one.name).split(".")[0] for one in node.names}
+    return {ref.id for ref in ast.walk(node) if isinstance(ref, ast.Name) and isinstance(ref.ctx, ast.Store)}
+
+
+def used_program(node):
+    """The program in `use("orbits")`, or None for any other expression."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "use":
+        if len(node.args) != 1 or node.keywords or not (isinstance(node.args[0], ast.Constant) and type(node.args[0].value) is str):
+            raise NotCut("a program named in another way than use(\"name\")")
+        return node.args[0].value
+    return None
+
+
+class Program:
+    """The top-level statements of a library program: what each defines, what it reads, and what it asks of others."""
+
+    def __init__(self, name):
+        self.path = library._resolve_use(name, None)
+        self.lines = self.path.read_text(encoding="utf-8").splitlines(keepends=True)
+        self.body = ast.parse("".join(self.lines)).body
+        self.programs = {}
+        # A bare `use("sources")` or `source(...)` puts citations in totum's register, which any number may name.
+        self.registers = {at: used_program(node.value) for at, node in enumerate(self.body)
+                          if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+                          and isinstance(node.value.func, ast.Name) and node.value.func.id in ("use", "source")}
+        for node in self.body:
+            if isinstance(node, ast.Assign) and (used := used_program(node.value)):
+                for target in node.targets:
+                    if not isinstance(target, ast.Name):
+                        raise NotCut("a program that has no plain name")
+                    self.programs[target.id] = used
+        self.binds = [bound_names(node) for node in self.body]
+        self.reads = [{ref.id for ref in ast.walk(node) if isinstance(ref, ast.Name)} for node in self.body]
+        last = 0
+        for node in self.body:
+            if self.first_line(node) <= last:
+                raise NotCut("two statements on one line")
+            last = node.end_lineno
+
+    @staticmethod
+    def first_line(node):
+        return min([node.lineno, *(mark.lineno for mark in getattr(node, "decorator_list", ()))])
+
+    def cut(self, wanted):
+        """The statements that the wanted names rest on, by their place in the file. None wants every statement."""
+        if wanted is None:
+            return list(range(len(self.body)))
+        kept, known, pending = set(self.registers), set(), set(wanted)
+        while pending:
+            known |= pending
+            fresh = {at for at in range(len(self.body)) if at not in kept and self.matters(at, known)}
+            kept |= fresh
+            pending = {name for at in fresh for name in self.reads[at] | self.binds[at]} - known
+        return sorted(kept)
+
+    def matters(self, at, known):
+        """Whether a statement defines one of the known names, or changes what one holds, as in `_sets.append(...)`."""
+        node = self.body[at]
+        if self.binds[at] & known:
+            return True
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom, ast.Assert)):
+            return False
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            return False
+        for ref in ast.walk(node):
+            inner = None
+            if isinstance(ref, (ast.Attribute, ast.Subscript)) and isinstance(ref.ctx, (ast.Store, ast.Del)):
+                inner = ref.value
+            elif isinstance(ref, ast.Call) and isinstance(ref.func, ast.Attribute) and isinstance(node, ast.Expr):
+                inner = ref.func.value
+            while isinstance(inner, (ast.Attribute, ast.Subscript)):
+                inner = inner.value
+            if isinstance(inner, ast.Name) and inner.id in known and inner.id not in self.programs:
+                return True
+        return False
+
+    def asks(self, places):
+        """What these statements take from other programs: {program: names}, or None for all of it."""
+        asked = {self.registers[at]: None for at in places if self.registers.get(at)}
+        for at in places:
+            node = self.body[at]
+            if at in self.registers:
+                continue
+            if isinstance(node, ast.Assign) and (used := used_program(node.value)):
+                asked.setdefault(used, set())
+                continue
+            aliases = dict(self.programs)
+            # `p = _particles` inside a function is one more name for the same program.
+            for part in ast.walk(node):
+                if isinstance(part, ast.Assign) and isinstance(part.value, ast.Name) and part.value.id in self.programs:
+                    for target in part.targets:
+                        if not isinstance(target, ast.Name):
+                            raise NotCut("a program that has no plain name")
+                        aliases[target.id] = self.programs[part.value.id]
+            plain = {id(part.value) for part in ast.walk(node)
+                     if isinstance(part, ast.Attribute) or (isinstance(part, ast.Assign) and isinstance(part.value, ast.Name))}
+            for part in ast.walk(node):
+                if used_program(part) and id(part) not in plain:
+                    raise NotCut("a program loaded inside a statement")
+                if isinstance(part, ast.Name) and part.id in aliases and isinstance(part.ctx, ast.Load) and id(part) not in plain:
+                    raise NotCut("a program handed on whole")
+                if isinstance(part, ast.Attribute):
+                    # `_orbits.orbit_speed`, or `use("constants").gravity` in one go.
+                    named = aliases.get(part.value.id) if isinstance(part.value, ast.Name) else used_program(part.value)
+                    if named and asked.setdefault(named, set()) is not None:
+                        asked[named].add(part.attr)
+        return asked
+
+    def text(self, places):
+        """The source with every other line blank, so that a line keeps its number."""
+        kept = set()
+        for at in places:
+            kept.update(range(self.first_line(self.body[at]), self.body[at].end_lineno + 1))
+        return "".join(line if number in kept else "\n" for number, line in enumerate(self.lines, 1))
+
+
+@functools.lru_cache(maxsize=256)
+def cut_programs(laws):
+    """The library programs behind these laws, each cut to what the laws rest on: {path: totum's result}.
+    Empty when one of them cannot be cut: then `use` runs the library whole, as before."""
+    wanted, programs, places, below = {name: set(functions) for name, functions in laws}, {}, {}, {}
+    try:
+        pending = list(wanted)
+        while pending:
+            name = pending.pop()
+            programs[name] = programs.get(name) or Program(name)
+            places[name] = programs[name].cut(wanted[name])
+            asked = programs[name].asks(places[name])
+            below[name] = set(asked)
+            for other, names in asked.items():
+                before = wanted.get(other, set())
+                wanted[other] = None if names is None or before is None else before | names
+                if other not in places or wanted[other] != before:
+                    pending.append(other)
+        order = []
+        while len(order) < len(places):
+            ready = [name for name in sorted(places) if name not in order and below[name] <= set(order)]
+            if not ready:
+                raise NotCut("programs that use each other in a circle")
+            order += ready
+        results = {}
+        with only_these(results):
+            for name in order:
+                path = programs[name].path
+                results[path] = checker.check(programs[name].text(places[name]), str(path))
+                library._checked[path] = results[path]
+                if not results[path].ok:
+                    raise NotCut("a part that does not run on its own")
+        return results
+    except NotCut:
+        return {}
+
+
+@contextlib.contextmanager
+def only_these(results):
+    """`use` finds these results while the block runs. What totum had checked whole comes back afterwards."""
+    whole = dict(library._checked)
+    library._checked.clear()
+    library._checked.update(results)
+    try:
+        yield
+    finally:
+        library._checked.clear()
+        library._checked.update(whole)
+
+
+def called_laws(program):
+    """The library functions that a goal names, as ((program, (functions...)), ...)."""
+    names, called = {}, {}
+    root = ast.parse(program)
+    for node in ast.walk(root):
+        if (isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
+                and node.value.func.id == "use" and len(node.value.args) == 1 and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value.args[0], ast.Constant) and node.value.args[0].value in LIBRARY):
+            names[node.targets[0].id] = node.value.args[0].value
+            called.setdefault(node.value.args[0].value, set())
+    for node in ast.walk(root):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in names:
+            program_name = names[node.value.id]
+            if node.attr in LIBRARY[program_name]:
+                called[program_name].add(node.attr)
+    return tuple(sorted((name, tuple(sorted(functions))) for name, functions in called.items()))
+
+
 def check(program, topic):
     program = read(program)
+    laws = called_laws(program)
+    parts = {} if all(library._resolve_use(name, None) in library._checked for name, _ in laws) else cut_programs(laws)
+    with only_these(parts) if parts else contextlib.nullcontext():
+        return check_goal(program, topic)
+
+
+def check_goal(program, topic):
     theorem, nodes, local, definitions, assumptions, example, instance, returned, calls = parse(program)
     require_readable_strings(program)
     require(all(isinstance(call.func, ast.Name) and call.func.id in ("show","lasts","happens","joined","reaches","tells")
@@ -690,14 +934,17 @@ def check(program, topic):
                                             for n in nodes), f"Do not name anything {goal}.")
     comment = "".join(text for word, text in (("joined", JOINED_COMMENT), ("tells", TELLS_COMMENT))
                       if any(call.func.id == word for call in calls))
-    law_comment = SAYS_MORE_COMMENT.format(", ".join(sorted(model.says_more))) if model.says_more else ""
+    says_more = SAYS_MORE_COMMENT.format(", ".join(sorted(model.says_more))) if model.says_more else ""
+    # The notes on a law, longest first. The first that fits is kept, as a note must not refuse a goal by its length.
+    law_comments = [says_more + DROP_USE_COMMENT, says_more, ""] if says_more else [""]
     # The starter is the author's own text, so the comments stay. What is published must be what was checked:
     # its code has to be the code of the old, rebuilt-from-the-tree starter, whatever the text around it.
     # Totum's stated block accepts show and tells, but rejects a law's extra range statement.
     runnable = bool(instance) and not model.says_more and all(call.func.id == "show" for call in calls)
-    starter = stated_starter(program) if runnable else kept_starter(program, goal, comment + law_comment)
-    if law_comment and len(starter.encode()) > MAX_STARTER_BYTES:
-        starter = kept_starter(program, goal, comment)
+    for law_comment in law_comments:
+        starter = stated_starter(program) if runnable else kept_starter(program, goal, comment + law_comment)
+        if len(starter.encode()) <= MAX_STARTER_BYTES:
+            break
     require(len(starter.encode()) <= MAX_STARTER_BYTES,
             f"The published goal would be over {MAX_STARTER_BYTES // 1024} KiB: shorten the comments, or write a body "
             "that shares a line with its colon on lines of its own, with less indent.")
@@ -840,6 +1087,11 @@ TELLS_COMMENT = ("# The goal has the answers, and no method. Give your own in me
 # A theorem states all that it shows, and the judges take only a proof that states the goal and nothing else.
 SAYS_MORE_COMMENT = ("# In the theorem, write out the formula of {} instead of calling it. With the call,\n"
                      "# totum also states that the law is in its range, and then the proof states more than the goal.\n")
+
+
+# The import is left with nothing to do once the formula is written out, and it can cost half of an answer's CPU limit.
+DROP_USE_COMMENT = ("# Then take away its use(...) if nothing else calls it: totum checks the whole program it loads,\n"
+                    "# and the judges count that time as the answer's.\n")
 
 
 STATED_HINT = "# Prove it: take away this with stated(...), and let show(...) have its proof (using=[...] if it needs help)."
@@ -1068,6 +1320,12 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
                         f"The goal is false as stated: '{claim}' fails in a case that meets every assumption. Add the "
                         "assumption that rules this case out, or correct the claim. The case: "
                         f"{prover._spoken(case) if case else 'any numbers'}.")
+        if kind == "show":
+            write_partials(table, data)
+        else:
+            require(not any(claim.of._has_partial for word in ("given", "always", "start", "throughout", "goal")
+                            for claim in data.get(word, ())),
+                    "Partial derivatives are for a claim about numbers: state them with show.")
         for field in ("given", "always", "start", "throughout", "goal"):
             data[field] = [table.claim(claim) for claim in data.get(field, ())]
         if "endings" in data:
@@ -1075,6 +1333,31 @@ def evaluate(model, nodes, local, assumptions, calls, example=(), check_example=
         data["atoms"] = table.data()
         parts.append(data)
     return parts
+
+
+def write_partials(table, data):
+    """What a proof file keeps of partial derivatives, as totum's witness writes it: the residual of each claim that
+    has them, recorded before the algebra expands them away. Its proof writes the same, so canonical_goal can print
+    both as the residuals replayed (totum's docs/adr/0094 and 0105)."""
+    given, goals = data["given"], data["always"]
+    if not any(claim.of._has_partial for claim in [*given, *goals]):
+        return
+    book = witness.Book()
+    premises = []
+    for i, premise in enumerate(given):
+        if premise.of._has_partial:
+            before = given[:i]
+            writer = witness._Writer(book, table, witness._one_of(before))
+            premises.append({"residual": witness._partial_residual(writer, premise.of, before), "steps": writer.steps})
+        else:
+            premises.append(None)
+    residuals = [witness._partial_residual(witness._Writer(book, table, witness._one_of(given)), goal.of, given)
+                 if goal.of._has_partial else None for goal in goals]
+    data["rule"] = "partials"
+    if any(row is not None for row in residuals):
+        data["residuals"] = residuals
+    if any(row is not None for row in premises):
+        data["given_residuals"] = premises
 
 
 def written_ending(table, ending):
@@ -1108,6 +1391,11 @@ def a_case_near(example, claims, tries=400):
     totum judges the case that comes out, exactly, so how it was found does not matter."""
     names = {name.number: name for name in prover._unknowns_in([claim.of for claim in [*claims, *example]])}
     if not example or not all(prover._is_ordinary_name(name) for name in names.values()):
+        return None
+    # The value of a field and its derivatives at a point are numbers too, which the moves below do not follow:
+    # totum's own search for a case, which knows them, is the one that judges such a goal.
+    if any(getattr(name, "jet", None) is not None
+           for name in prover_core._all_names_in(*(claim.of.top for claim in [*claims, *example]))):
         return None
     # A number that the example leaves out is in no assumption, so it may start anywhere.
     start = {x: Fraction(1) for x in names}
@@ -1163,7 +1451,8 @@ def meets(example, claims):
     before = prover._now.given[:]
     prover._now.given.extend(claims)
     try:
-        return prover._has_a_case(example)
+        # As totum's given reads its example, which may name a field's value or derivative at its point.
+        return prover_core._case_for(example, fields=True) is not None
     except ChemError as error:
         raise Invalid(f"Fix the example: {error}.") from None
     finally:
@@ -1231,7 +1520,9 @@ def goal_data(model, call, given):
     if kind == "show":
         require(len(call.args) == 1 and not call.keywords, "Give show one comparison.")
         [goal] = model.claims(call.args)
-        require(prover._unknowns_in([goal.of]), "The conclusion must constrain an unknown.")
+        # A claim about derivatives may expand to numbers (the heat equation for x**2 + 2 t is 2 == 2): what it
+        # constrains is the derivatives that its residual keeps.
+        require(goal.of._has_partial or prover._unknowns_in([goal.of]), "The conclusion must constrain an unknown.")
         table = witness._Table()
         data = {"rule":"numbers", "given":given, "always":[goal]}
     else:

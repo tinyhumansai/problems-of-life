@@ -175,12 +175,25 @@ GOAL_MARKER = "\n  # Totum open goal v1"
 def canonical_goal(certificates, name, raw):
     """Render a checked open-goal statement independent of proof atom numbering."""
     from dataclasses import replace
+    from fractions import Fraction
     from functools import lru_cache
     import re
 
-    if raw["rule"] not in ("numbers", "lasts", "happens", "joined", "reaches", "tells") or raw.get("events"):
+    if raw["rule"] not in ("numbers", "partials", "lasts", "happens", "joined", "reaches", "tells") or raw.get("events"):
         return None
     statement = certificates._read_statement(raw)
+    # A claim with partial derivatives (totum's partial, of a formula or of a field): the proof file keeps the
+    # derivatives only in its residuals, as the algebra after them has expanded them away. The words are the
+    # residuals replayed, as totum's checker prints them, so the goal says what was differentiated.
+    replay, rows, premises = None, [], []
+    if raw["rule"] == "partials":
+        replay = [getattr(certificates, name, None) for name in ("_run", "_read_residual", "_formula_in_words")]
+        rows = raw.get("residuals") or [None] * len(statement.always)
+        premises = [one.get("residual") if isinstance(one, dict) else one
+                    for one in raw.get("given_residuals") or [None] * len(statement.given)]
+        if (None in replay or raw.get("matrix_rank") or len(rows) != len(statement.always)
+                or len(premises) != len(statement.given)):
+            return None
     # What a method may answer (totum's tells). A totum from before it has no such statements.
     endings = getattr(statement, "endings", [])
     # What the printing leaves out or does not renumber makes the statement another one. A plain `joined`
@@ -217,6 +230,12 @@ def canonical_goal(certificates, name, raw):
             return (atom.kind, atom.name)
         if atom.kind in ("root", "inverse"):
             return (atom.kind, terms_key(atom.of))
+        # The value or a derivative of a field at a point: its declaration, which derivative, and where.
+        if atom.kind == "jet" and atom.jet is not None:
+            jet = atom.jet
+            return (atom.kind, atom.name, jet.dimension, jet.order, jet.index, jet.result_dimension,
+                    tuple((key(axis), unit) for axis, unit in jet.coordinates),
+                    tuple(terms_key(argument) for argument in atom.members))
         # A definite integral by the fundamental theorem (totum's integral): F(end) - F(start) of an exhibited F.
         # Integrals by parts, windows and the size of a wave print or behave otherwise, and stay refused.
         if (atom.kind == "integral" and atom.by is not None and atom.against is None and not atom.wave
@@ -234,6 +253,30 @@ def canonical_goal(certificates, name, raw):
     waiting = [*statement.rates, *statement.fixed, *(n for one in endings for n in one.some),
                *(n for one in endings for part in one.says for n in part.each),
                *(n for poly in [*said, *statement.rates.values()] for term in poly for n, _ in term)]
+    if raw["rule"] == "partials":
+        # The residuals name the fields and their coordinates though the expanded claim may not: keep each field
+        # application, so that the words declare each field, its coordinates and its order.
+        waiting.extend(n for n, atom in enumerate(atoms) if atom.kind == "jet")
+
+    def traced(trace):
+        """The atoms that a residual names. A root needs a proof that it is positive, which no goal has."""
+        found = []
+        for row in trace or ():
+            if not isinstance(row, list) or not row:
+                raise ValueError("unsupported residual")
+            if row[0] == "formula" and len(row) == 3:
+                found += [*(n for _, term in row[1] for n, _ in term), *row[2]]
+            elif row[0] == "partial" and len(row) == 6 and row[5] == []:
+                found += [row[2], *(n for _, term in row[3] for n, _ in term), *row[4]]
+            elif not ((row[0] in ("+", "*", "^") and len(row) == 3) or (row[0] == "neg" and len(row) == 2)):
+                raise ValueError("unsupported residual")
+        return found
+
+    try:
+        for trace in [*rows, *premises]:
+            waiting.extend(traced(trace))
+    except (ValueError, TypeError):
+        return None
     used = set()
     while waiting:
         index = waiting.pop()
@@ -241,6 +284,10 @@ def canonical_goal(certificates, name, raw):
             used.add(index)
             atom = atoms[index]
             polys = [atom.of]
+            if atom.kind == "jet" and atom.jet is not None:
+                # A field names its coordinates, and is applied at one formula of them each.
+                waiting.extend(axis for axis, _ in atom.jet.coordinates)
+                polys += atom.members
             if atom.kind == "integral":
                 # An integral also names its variable, and has the formulas of its antiderivative and ends.
                 waiting.extend(n for n in [atom.by] if n is not None)
@@ -280,11 +327,38 @@ def canonical_goal(certificates, name, raw):
         return {by[n]: formula(poly) for n, poly in found.items()}
 
     def renumbered(atom):
+        if atom.kind == "jet" and atom.jet is not None:
+            jet = replace(atom.jet, coordinates=tuple((by[axis], unit) for axis, unit in atom.jet.coordinates))
+            return replace(atom, of=formula(atom.of), members=tuple(formula(one) for one in atom.members), jet=jet)
         if atom.kind != "integral":
             return replace(atom, of=formula(atom.of))
         return replace(atom, of=formula(atom.of), value=formula(atom.value), by=by[atom.by],
                        antiderivative=formula(atom.antiderivative), rates=ends(atom.rates),
                        at_from=ends(atom.at_from), at_to=ends(atom.at_to))
+
+    def moved_formula(value):
+        """A formula of a residual, in the atoms as they are numbered here."""
+        terms = {}
+        for number, powers in value:
+            monomial = {}
+            for n, power in powers:
+                monomial[by[n]] = monomial.get(by[n], 0) + power
+            monomial = tuple(sorted(monomial.items()))
+            terms[monomial] = terms.get(monomial, 0) + Fraction(number)
+        return [[str(number), [list(one) for one in monomial]] for monomial, number in terms.items() if number]
+
+    def moved(trace):
+        if trace is None:
+            return None
+        out = []
+        for row in trace:
+            if row[0] == "formula":
+                out.append(["formula", moved_formula(row[1]), sorted({by[n] for n in row[2]})])
+            elif row[0] == "partial":
+                out.append(["partial", row[1], by[row[2]], moved_formula(row[3]), sorted({by[n] for n in row[4]}), []])
+            else:
+                out.append(row)
+        return out
 
     stable = replace(statement,
                      atoms=[renumbered(atoms[n]) for n in order],
@@ -293,6 +367,23 @@ def canonical_goal(certificates, name, raw):
                      goal=claims(statement.goal), rates={by[n]: formula(v) for n, v in statement.rates.items()},
                      fixed={by[n] for n in statement.fixed},
                      **({"endings": [ending(one) for one in endings]} if endings else {}))
+    if replay is not None:
+        # The residuals replayed in the atoms as numbered here, so that their words do not depend on the order in
+        # which a program or its proof met the unknowns. Only the words are wanted: that 1 / r has a value is the
+        # proof's to show, and the judge replays the proof's own residuals with its own steps.
+        run, read_residual, formula_in_words = replay
+        try:
+            replayed = run(stable, [], [])
+            replayed.exist.update(range(len(stable.atoms)))
+            words = [[read_residual(replayed, moved(trace), kind, claim, stable.given[:i] if premise else stable.given,
+                                    premise=premise) if trace is not None
+                      else f"{formula_in_words(stable.atoms, claim)} {kind} 0"
+                      for i, ((kind, claim), trace) in enumerate(zip(found, traces))]
+                     for found, traces, premise in ((stable.always, rows, False), (stable.given, premises, True))]
+        except (getattr(certificates, "Refused", ValueError), KeyError, TypeError, ValueError):
+            return None
+        stable = replace(stable, partial_words=words[0],
+                         given_words=words[1] if any(trace is not None for trace in premises) else [])
     return name + "\n" + "\n".join("  " + line for line in certificates.in_words(stable)) + GOAL_MARKER
 
 

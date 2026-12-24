@@ -56,6 +56,10 @@ type CatalogDetail {
   gap: String
   reduction: CatalogReduction
   children: [String!]
+  "Set when every piece is proved and totum checked that the plan gives this problem from them."
+  provedByPieces: ProvedByPieces
+  "The check of the plan (reduction.totum.py) by verifier/plan_check.py; null without a plan."
+  planCheck: CatalogPlanCheck
   createdAt: String
   entry: JSON
   sourceInfo: CatalogSource
@@ -97,6 +101,24 @@ type CatalogSourceRef {
 type CatalogPieces {
   total: Int!
   proved: Int!
+}
+
+"What the plan check found. status is queued, checked or refused."
+type CatalogPlanCheck {
+  status: String!
+  at: String
+  error: String
+  parentMatches: Boolean!
+  gaps: [CatalogPlanGap!]!
+}
+
+"One gap the plan states: its why, the theorem that states it, its statement's sha256, and the piece linked to it."
+type CatalogPlanGap {
+  why: String!
+  theorem: String!
+  statementSha256: String!
+  piece: String
+  matches: Boolean!
 }
 
 type CatalogReduction {

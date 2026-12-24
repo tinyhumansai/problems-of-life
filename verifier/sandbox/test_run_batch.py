@@ -825,6 +825,36 @@ def positive():
                     self.assertIn("statement" if accepted else "error", outcome)
 
 
+    def test_reduction_plan_in_the_sandbox(self) -> None:
+        require_docker()
+        with tempfile.TemporaryDirectory() as tmp:
+            job, result = Path(tmp) / "job.json", Path(tmp) / "result.json"
+            plan = """from totum import *
+x = unknown("x")
+
+@theorem(example=[x == 2])
+def the_square_is_positive():
+    with given(x > 0):
+        with stated("the square of a positive number is positive"):
+            return show(x ** 2 > 0)
+
+@theorem(example=[x == 2])
+def the_sum_is_above_one():
+    with given(x > 0):
+        return show(x ** 2 + 1 > 1, using=[the_square_is_positive])
+"""
+            job.write_text(json.dumps({"lease": "test", "plan": plan, "theorem": "the_sum_is_above_one"}))
+            job.chmod(0o600)
+            run = subprocess.run(
+                [sys.executable, str(HERE / "check_plan.py"), "--runtime", "runc", str(job), str(result)],
+                capture_output=True, text=True, timeout=1200,
+            )
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            outcome = json.loads(result.read_bytes())
+            self.assertEqual(outcome["lease"], "test")
+            self.assertEqual([g["why"] for g in outcome["gaps"]], ["the square of a positive number is positive"])
+
+
 class Test6NothingLeft(unittest.TestCase):
     def test_no_container_or_volume_with_our_prefix(self) -> None:
         require_docker()

@@ -15,6 +15,7 @@ afterEach(() => {
 const problem: Problem = {
   id: "fibre-ray", title: "A ray in a fibre", topic: "physics", kind: "problem", status: "proved", theorem: "t", proves: "p",
   doesNotProve: "", source: "", statement: "s", parent: null, gap: null, plan: null, reduction: null, children: [], pieces: { total: 0, proved: 0 },
+  provedByPieces: null, planCheck: null,
 };
 
 /** What the page's query primes: the newest answers and the bounty pool. */

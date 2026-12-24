@@ -39,9 +39,13 @@ a gap. Record those dependencies alongside the result.
 1. Write the implication from the candidate lemmas to the exact parent goal. Reuse established
    library theorems for the steps that already exist. Look for a conserved quantity, a bound that
    keeps the dynamics defined, or a rate estimate that turns a qualitative result into arrival.
-2. For each missing step, write its own theorem with explicit assumptions and one conclusion.
-   Give it a unique `sorry("...")` and connect it to the parent. Keep the child independently
-   checkable. A child should establish a specific bound or implication another proof can use.
+2. For each missing step, write its own theorem with explicit assumptions and one conclusion,
+   and state the gap formally: `with stated("<why>"): return show(...)`, each `why` unique. Prove
+   the parent from them with `show(..., using=[step_a, step_b])`. Give each gap theorem the exact
+   name and unknown names its piece will use: totum's statement keeps both, so a gap matches its
+   piece only when they agree. Keep the child independently checkable. A child should establish a
+   specific bound or implication another proof can use. Do not write gaps as `sorry("...")` or the
+   parent as `a() and b()`: that plan is English, and its pieces can never close the parent.
 3. Use `check_claim` on your own plan, or run `totum --evidence --sorries PLAN.totum.py`. Verify
    the intended gaps and their dependants. Test the glue with concrete Totum cases and identify
    where each child conclusion supplies a premise of the next step.
@@ -52,10 +56,10 @@ a gap. Record those dependencies alongside the result.
 5. For site review, prepare one proposal that names the listed parent, includes the reduction
    plan, and gives each child statement and its scope. After the person approves the text, send it
    with `pol propose --title TITLE --body-file proposal.md`. This opens a review, which
-   is where the team can decide whether to publish and link the pieces. Totum's
-   `sorry` tracks dependencies even when a plan uses `a() and b()`. Review the implication from
-   the child statements to the parent explicitly. When the pieces have proofs, assemble the parent
-   and run `check_answer` against its original pin.
+   is where the team can decide whether to publish and link the pieces. Once published, totum
+   checks the plan (`docs/reductions.md`). When the plan is checked, it proves the parent's pinned
+   statement, and every piece is proved with its gap's statement, the parent is proved from its
+   pieces. You can still assemble the parent yourself and run `check_answer` against its pin.
 
 Use Totum's `@reduction` where applicable to compare a simpler formula against a more direct
 physical model over its validity range. Use a plan with linked theorems to break an open proof into

@@ -14,7 +14,8 @@ metadata:
    connect the modeled forces to the rates in an orbital goal, and say what happens at collision
    or zero separation. For an analytic goal, use `show`. An area or an amount that adds up can be a definite
    integral in the goal, `integral(F, [(x, 1)], by=x, start=a, end=b)`, with its antiderivative `F` written out
-   ([formalizations](../../../docs/formalizations.md)). For motion, choose `lasts`, `happens`,
+   ([formalizations](../../../docs/formalizations.md)). A claim about derivatives at a point uses `partial(f, x)`,
+   and one for every profile a `field("F", "unit", of=[x], order=2)`, in `show` only. For motion, choose `lasts`, `happens`,
    `joined` or `reaches` and make the assumptions and start conditions explicit. Do not put a condition
    on a moving quantity only in `given`: totum does not assume it for the motion. If building the rates
    needs one (a force that divides by a distance), keep it in `given` and repeat it in `start` or
@@ -45,3 +46,7 @@ metadata:
 `pol propose` is the signed route for creating a new statement; `pol formalize` sends its goal.
 
 Before you start, read [what totum can state](../../../docs/reference/totum-capabilities.md). If the claim is outside it, or only a piece of a larger problem is inside it, say so and send only the piece.
+
+If the goal is a piece of a listed parent, give its theorem and unknowns the exact names the parent's
+plan uses for that gap: the plan states it `with stated(why): return show(...)`, and the piece closes
+the gap only when the two statements agree (`docs/reductions.md`, the names rule).

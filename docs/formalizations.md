@@ -70,6 +70,11 @@ There is no limit on the number of syntax nodes, so a large problem can be state
 goal is its size: the program is at most 16 KiB and its rendered goal at most 24 KiB, and each check runs
 in its own container with 15 seconds and 768 MB.
 
+To fit that, a goal does not run the library whole. `use("kinetics")` in totum tries every formula of the program,
+and of the programs under it, against its simulation, which takes minutes. The checker runs only the statements of
+the pinned library that the functions you call rest on, as they are written there. It renders a goal and proves
+nothing. A proof is still checked against the whole library.
+
 A condition on a quantity that moves does not go in `given`. totum takes such a `given` only to define the
 rates (a force that divides by a distance needs `distance > 0`), and does not assume it for the motion. The
 checker refuses it, unless the goal also assumes the same condition, so that it is printed: in `start` or
@@ -130,6 +135,7 @@ sign, so prefer one where the roots allow it.
 | Start and conclusion | `joined([], rates, start=[...], always=[...], throughout=[...], example=[...])` |
 | One method for every start | `tells(rates, start=[...], endings=[ending("...", says(...)), ...], example=[...])` |
 | A definite integral, inside any of these | `integral(F, [(x, 1)], by=x, start=a, end=b)` |
+| Partial derivatives, of a formula or of a field of unknown shape, in `show` | `partial(f, x)`, `F = field("F", "unit", of=[x, t], order=2)` |
 
 The open-goal format uses explicit `given` assumptions for bounds, for example `with given(m > 0, ...)`.
 The checker takes only the name and unit in `unknown`. Whole-number unknowns (`whole`) are unsupported.
@@ -258,6 +264,49 @@ Its pinned statement keeps the integral, not its value: `so: -integral(u du from
   refused, since nothing can be proved for every case with it. See totum's `docs/specs/integrals.md`.
   The goal checker refuses logarithms, `exp`, wave integrals (`sin`, `cos`) and integrals by parts.
 - An integral may move with a motion, as `b` does in `lasts([(b, 1)], ..., so=[area > 0])`.
+
+### Partial derivatives and fields: `partial`, `field`
+
+A `show` goal may differentiate. `partial(f, x)` differentiates `f` in the unknown `x` and holds the others fixed.
+`field` names a function of unknown shape, so the goal holds for every such function:
+
+```python
+x = unknown("x", "m")
+t = unknown("t", "s")
+c = unknown("c", "m/s")
+# Any temperature profile, with two continuous derivatives, moving at c.
+F = field("F", "K", of=[x], order=2)
+u = F(x - c * t)
+
+
+@theorem
+def travels():
+    return show(partial(partial(u, t), t) == c**2 * partial(partial(u, x), x))
+```
+
+Its pinned statement declares the field and keeps the derivatives:
+
+```text
+travels
+  field F of (x) through order 2
+  so: (partial(partial(F(-c * t + x), t), t)) + (-((c**2) * (partial(partial(F(-c * t + x), x), x)))) == 0
+```
+
+- totum's proof file expands the derivatives by the chain rule, so the claim above is `0 == 0` there. The
+  statement is the residual that totum's checker replays from the proof file, in its words: the left side minus
+  the right side, compared with 0. A proof matches when it differentiates the same formulas.
+- Write `field("F", "unit", of=[x, t], order=2)` with `of` and `order` by name. The coordinates are unknowns with
+  no bounds, the order is a whole number from 0 to 4, and the name is not an unknown's or a function's
+  (`sin`, `partial`, ...). Call the field with one formula for each coordinate, in its unit: `F(x - c * t)`.
+  A derivative above the declared order is refused.
+- The claim is at one point: the value and derivatives of a field there are numbers that nothing else fixes.
+  A `given` may restrict them, as `given(partial(F(x), x) > 0)`. Its example names each one it uses:
+  `example=[x == 1, partial(F(x), x) == 2]`. A goal that a case breaks is refused as false, with the case.
+- Derivatives are for `show`. A motion (`lasts`, `happens`, ...) with them is refused. So are a root inside a
+  derivative, which needs a proof that it is positive, and `first_order`. There are no boundary or initial value
+  problems and no existence claims: totum's `docs/specs/language/limits.md` says what it covers.
+- A law of the library can be differentiated, as `partial(space.schwarzschild_radius(M), M)`. A division needs its
+  assumption, as `given(r > 0)` for `partial(1 - 2 * M / r, r)`.
 
 A claim with several parts states them together, joined with `and`, up to 8:
 `return show(part_a) and show(part_b)`. The parts may be of different kinds (`show(...) and reaches(...)`)

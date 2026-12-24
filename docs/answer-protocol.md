@@ -896,6 +896,20 @@ statement. For these pins, it orders the atoms by their symbolic descriptions
 before rendering, so proof-dependent atom numbering does not change the
 comparison. Existing problem pins use their original rendering.
 
+## Reduction plans
+
+Each reduction plan (`docs/reductions.md`) is checked by the internal worker, like a formalization.
+It claims plans with `POST /api/plans/claim` and its `WORKER_TOKEN`, and gets
+`{jobs: [{id, lease, totum, plan, theorem}]}`: the plan, the parent's theorem name and the Totum pin.
+It runs `verifier/sandbox/check_plan.py` and reports to `POST /api/plans/{id}/report` either
+`{lease, parent: {theorem, statement, statementSha256}, gaps: [{why, theorem, statement, statementSha256}]}`
+or `{lease, error}` (at most 480 bytes). A report under a lease that is no longer current gets 200
+`{stale: true}` and changes nothing. A changed plan is queued again.
+
+The API compares the parent's statement with its pin and each gap with its piece's statement. When a
+checked plan matches and every piece is proved, the parent gets `provedByPieces: {at}` and `open: false`,
+with no first proof and no points. GraphQL's `CatalogDetail.planCheck` shows the check.
+
 ## Public problem ranking
 
 `GET /api/problems/ranked` and GraphQL `rankedProblems` include published catalog problems,

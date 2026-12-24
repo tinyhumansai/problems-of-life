@@ -11,7 +11,7 @@ import { useTotumVersion } from "../lib/use-catalog";
 import type { Problem } from "../types";
 import { AnswersTable } from "./AnswersTable";
 import { glanceAnswers, ProblemGlance } from "./ProblemGlance";
-import { ProblemPieces } from "./ProblemPieces";
+import { ProblemPieces, ProvedFromPiecesBadge, ProvedFromPiecesNote } from "./ProblemPieces";
 import { ProblemProgram } from "./ProblemProgram";
 import { ProblemPoints } from "./ProblemPoints";
 import { StatusMark } from "./StatusMark";
@@ -118,12 +118,18 @@ export function ProblemDetail({ problem, others, dict, locale, loginHref, vote, 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
           <StatusMark status={problem.status} label={dict.status[problem.status]} />
           <span>{dict.problems.topic[problem.topic]}</span>
+          {problem.provedByPieces && <ProvedFromPiecesBadge copy={dict.problem.pieces} />}
           {problem.kind === "pipeline-test" && <Badge variant="outline">{dict.problems.kind["pipeline-test"]}</Badge>}
           {proposedHref && <Link to={proposedHref} className={textLink}>{copy.glance.proposal}</Link>}
         </div>
         <h1 className={`mt-4 max-w-4xl font-display leading-tight font-bold tracking-tight text-balance [overflow-wrap:anywhere] ${long ? "text-3xl sm:text-5xl" : "text-4xl sm:text-6xl"}`}>
           {problem.title}
         </h1>
+        {problem.provedByPieces && (
+          <div className="mt-4">
+            <ProvedFromPiecesNote at={problem.provedByPieces.at} copy={dict.problem.pieces} locale={locale} />
+          </div>
+        )}
         {provedBy && (
           <div className="mt-4">
             <ProvedByBadge proof={provedBy} copy={dict.proofs} locale={locale} profileHref={profileHref} />

@@ -7,10 +7,13 @@ import sys
 import tempfile
 import tokenize
 import unittest
+import unittest.mock
 from pathlib import Path
 
-from totum import certificates
+from totum import certificates, library
+from totum.errors import ChemError
 
+import formalize
 from formalize import TELLS, TOPIC_LAWS, LIBRARY, Invalid, accept, check
 from goal_statement import render_goal
 from batch_judge import check_isolated
@@ -469,9 +472,22 @@ def moving():
         goal = check(program, "physics")
         self.assertIn("        # In the theorem, write out the formula of mechanics.kinetic_energy instead of calling it.",
                       goal["starter"])
+        self.assertIn("        # Then take away its use(...) if nothing else calls it:", goal["starter"])
         self.assertNotEqual(goal["statement"], proof_statement(program))
         written_out = program.replace("mechanics.kinetic_energy(m, v)", "m * v ** 2 / 2")
         self.assertEqual(goal["statement"], proof_statement(written_out))
+        # The import is not part of what is stated, so the proof is the same without it.
+        no_import = written_out.replace('mechanics = use("mechanics")\n', "")
+        self.assertNotIn("use(", no_import)
+        self.assertEqual(goal["statement"], proof_statement(no_import))
+        # Near the size limit the shorter note stays, and only then does the goal go without one.
+        size = len(goal["starter"].encode())
+        with unittest.mock.patch.object(formalize, "MAX_STARTER_BYTES", size - 1):
+            shorter = check(program, "physics")["starter"]
+        self.assertIn("write out the formula of mechanics.kinetic_energy", shorter)
+        self.assertNotIn("take away its use(...)", shorter)
+        with unittest.mock.patch.object(formalize, "MAX_STARTER_BYTES", len(shorter.encode()) - 1):
+            self.assertNotIn("write out the formula", check(program, "physics")["starter"])
         deeply_indented = program.replace("        return", " " * 11_000 + "return")
         starter = check(deeply_indented, "physics")["starter"]
         self.assertIn("write out the formula of mechanics.kinetic_energy", starter)
@@ -588,17 +604,20 @@ def both_hold():
                         "magnetism.force_on_charge", "magnetism.field_of_wire", "magnetism.field_in_coil",
                         "electrostatics.force", "electrostatics.potential_energy",
                         "physical_qubits.turning_rate", "physical_qubits.pulse_time", "barriers.isotope_ceiling",
-                        "kinetics.rate", "fine_structure.lande_factor"}  # Tested separately below.
+                        "kinetics.rate", "fine_structure.lande_factor",
+                        "driven_atoms.optical_bloch_rates", "driven_atoms.stark_shift",
+                        "energy_balance.absorbed_solar_flux", "greenhouse.one_layer_ground_temperature_fourth_power",
+                        "bendixson_dulac.divergence"}  # Tested separately below.
         import annotationlib
         import inspect
-        from formalize import LIBRARY
-        from totum import library
         for program, names in sorted(LIBRARY.items()):
             if program == "interacting_bodies":
                 continue
-            module = library.use(program)
+            # The part that a goal runs. Whole, the programs take ten minutes to load.
+            parts = formalize.cut_programs(((program, tuple(sorted(names - {"two_body_period"}))),))
+            module = parts[library._resolve_use(program, None)].public
             for name in sorted(names):
-                if f"{program}.{name}" in needs_inputs:
+                if f"{program}.{name}" in needs_inputs | {"orbits.two_body_period"}:
                     continue
                 signature = inspect.signature(getattr(module, name), annotation_format=annotationlib.Format.STRING)
                 if any(p.kind == p.VAR_POSITIONAL for p in signature.parameters.values()):
@@ -619,6 +638,51 @@ def both_hold():
         result = accept(program, "chemistry")
         self.assertIn("kinetics.rate", result["library"])
         self.assertEqual(result["statement"], proof_statement(program))
+
+    def test_bloch_rates_state_a_two_level_motion(self):
+        # optical_bloch_rates gives the three rates of the Bloch vector, so a goal can follow a driven two-level atom.
+        program = ('from totum import *\natom = use("driven_atoms")\nx = unknown("x")\ny = unknown("y")\nz = unknown("z")\n'
+                   '@theorem\ndef stays_in_the_ball():\n    rates = atom.optical_bloch_rates(x, y, z, 2, 0, 1)\n'
+                   '    return joined([], [(x, rates[0]), (y, rates[1]), (z, rates[2])], start=[x == 0, y == 0, z == 1],\n'
+                   '                  always=[x**2 + y**2 + z**2 <= 1], example=[x == 0, y == 0, z == 1])\n')
+        result = accept(program, "quantum")
+        self.assertIn("driven_atoms.optical_bloch_rates", result["library"])
+        self.assertIn("z changes at the rate 2 * y - z + 1", result["statement"])
+
+    def test_stark_shift_needs_a_detuning_above_the_drive(self):
+        program = ('from totum import *\natom = use("driven_atoms")\nw = unknown("w", "s^-1")\nd = unknown("d", "s^-1")\n'
+                   '@theorem(example=[w == quantity("1 s^-1"), d == quantity("2 s^-1")])\ndef shift_below_detuning():\n'
+                   '    with given(w > 0, d > w):\n        return show(atom.stark_shift(w, d) < d)\n')
+        self.assertIn("driven_atoms.stark_shift", accept(program, "quantum")["library"])
+        with self.assertRaises((Invalid, ChemError)):
+            check(program.replace("d > w", "d > 0"), "quantum")
+
+    def test_absorbed_sunlight_needs_an_albedo_below_one(self):
+        program = ('from totum import *\nearth = use("energy_balance")\ns = unknown("s", "W m^-2")\na = unknown("a")\n'
+                   '@theorem(example=[s == quantity("1361 W m^-2"), a == exact("0.3")])\ndef absorbed_below_mean():\n'
+                   '    with given(s > 0, a > 0, a < 1):\n'
+                   '        return show(earth.absorbed_solar_flux(s, a) < earth.mean_solar_flux(s))\n')
+        self.assertEqual(sorted(accept(program, "physics")["library"]),
+                         ["energy_balance.absorbed_solar_flux", "energy_balance.mean_solar_flux"])
+        with self.assertRaises((Invalid, ChemError)):
+            check(program.replace(", a < 1", ""), "physics")
+
+    def test_one_greenhouse_layer_needs_an_absorptivity_below_one(self):
+        program = ('from totum import *\nair = use("greenhouse")\na = unknown("a")\nt = unknown("t", "K^4")\n'
+                   '@theorem(example=[a == exact("0.3"), t == quantity("1 K^4")])\ndef ground_warmer():\n'
+                   '    with given(a > 0, a < 1, t > 0):\n'
+                   '        return show(air.one_layer_ground_temperature_fourth_power(t, a) > t)\n')
+        self.assertEqual(accept(program, "physics")["library"], ["greenhouse.one_layer_ground_temperature_fourth_power"])
+        with self.assertRaises((Invalid, ChemError)):
+            check(program.replace(", a < 1", ""), "physics")
+
+    def test_divergence_takes_the_rates_of_a_plane_motion(self):
+        program = ('from totum import *\nflow = use("bendixson_dulac")\nx = unknown("x")\ny = unknown("y")\n'
+                   '@theorem(example=[x == 1, y == 1])\ndef patches_shrink():\n    with given(x > 0, y > 0):\n'
+                   '        return show(flow.divergence([(x, -x - x * y), (y, -y)]) < 0)\n')
+        result = accept(program, "physics")
+        self.assertIn("bendixson_dulac.divergence", result["library"])
+        self.assertIn("so: y + 2 > 0", result["statement"])
 
     def test_lande_factor_takes_exact_angular_momentum(self):
         program = """from totum import *
@@ -1034,6 +1098,114 @@ class FormalizeIntegral(unittest.TestCase):
     def test_integral_cannot_be_a_name(self):
         with self.assertRaisesRegex(Invalid, "shadow"):
             check(self.HEAD + "integral = u\n" + theorem("g", "show(integral >= 0)"), "physics")
+
+
+class FormalizePartial(unittest.TestCase):
+    """An open goal may hold totum's partial derivatives, of a formula or of a field of unknown shape (totum
+    docs/adr/0094 and 0105), and prints them as the residual that totum's checker replays."""
+
+    WAVE = ('from totum import *\nx = unknown("x", "m")\nt = unknown("t", "s")\nc = unknown("c", "m/s")\n'
+            'F = field("F", "K", of=[x], order=2)\nu = F(x - c * t)\n')
+    WAVE_GOAL = "show(partial(partial(u, t), t) == c**2 * partial(partial(u, x), x))"
+
+    def test_every_profile_moving_at_c_solves_the_wave_equation(self):
+        opened = self.WAVE + theorem("travels", self.WAVE_GOAL)
+        result = check(opened, "physics")
+        self.assertIn("field F of (x) through order 2", result["statement"])
+        self.assertIn("so: (partial(partial(F(-c * t + x), t), t)) + (-((c**2) * (partial(partial(F(-c * t + x), x), x))))"
+                      " == 0", result["statement"])
+        self.assertIn("field", result["constructs"])
+        self.assertIn("partial", result["constructs"])
+        self.assertEqual(result["statement"], proof_statement(opened))
+        # A proof that names its unknowns in another order numbers its atoms otherwise, and reads the same.
+        swapped = opened.replace('x = unknown("x", "m")\nt = unknown("t", "s")\nc = unknown("c", "m/s")\n',
+                                 'c = unknown("c", "m/s")\nt = unknown("t", "s")\nx = unknown("x", "m")\n')
+        self.assertEqual(result["statement"], proof_statement(swapped))
+
+    def test_the_judges_accept_a_proof_of_the_wave_goal_and_refuse_a_smoother_field(self):
+        opened = self.WAVE + theorem("travels", self.WAVE_GOAL)
+        goal = check(opened, "physics")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            problem, answer = root / "problems" / "wave", root / "answers" / "wave"
+            problem.mkdir(parents=True)
+            answer.mkdir(parents=True)
+            (problem / "statement.txt").write_text(goal["statement"])
+            (problem / "problem.json").write_text(json.dumps({"topic": "physics", "theorem": goal["theorem"]}))
+            (problem / "problem.totum.py").write_text(goal["starter"])
+            (answer / "exit.txt").write_text("0")
+            proofs, source = answer / "proofs.json", root / "answer.totum.py"
+            # The same equation for a profile with three derivatives assumes more, so it is another statement.
+            other = opened.replace("order=2", "order=3")
+            for code, verdict in ((opened, "proved"), (other, "failed")):
+                with self.subTest(verdict=verdict):
+                    source.write_text(code)
+                    subprocess.run([sys.executable, "-m", "totum", "--no-sorry", "--proofs", str(proofs), str(source)],
+                                   check=True, capture_output=True)
+                    self.assertEqual(judge_one("wave", problem.parent, answer.parent)["verdict"], verdict)
+
+    def test_a_formula_with_derivatives_that_expand_to_numbers(self):
+        # x**2 + 2 t solves the heat equation: 2 == 2 once expanded, so the claim is what its residual says.
+        opened = 'from totum import *\nx = unknown("x")\nt = unknown("t")\nu = x**2 + 2 * t\n' + theorem(
+            "heat", "show(partial(u, t) == partial(partial(u, x), x))")
+        result = check(opened, "physics")
+        self.assertIn("so: (partial(2 * t + x**2, t)) + (-(partial(partial(2 * t + x**2, x), x))) == 0", result["statement"])
+        self.assertEqual(result["statement"], proof_statement(opened))
+
+    def test_a_derivative_in_given_with_an_example_at_its_point(self):
+        opened = ('from totum import *\nx = unknown("x")\nF = field("F", "1", of=[x], order=2)\n@theorem\ndef rises():\n'
+                  '    with given(partial(F(x), x) > 0, example=[x == 1, partial(F(x), x) == 2]):\n'
+                  '        return show(partial(3 * F(x), x) > 0)\n')
+        result = check(opened, "physics")
+        self.assertIn("given: (partial(F(x), x)) + (0) > 0", result["statement"])
+        self.assertIn("so: (partial(3 * F(x), x)) + (0) > 0", result["statement"])
+        self.assertEqual(result["statement"], proof_statement(opened))
+        with self.assertRaisesRegex(Invalid, "false as stated"):
+            check(opened.replace("partial(3 * F(x), x) > 0", "partial(F(x), x) > 1"), "physics")
+
+    def test_a_derivative_of_a_law_and_of_a_division(self):
+        for opened in (
+            'from totum import *\nspace = use("curved_spacetime")\nM = unknown("M", "kg")\n'
+            + theorem("wider", "show(partial(space.schwarzschild_radius(M), M) > 0)", "M > 0"),
+            'from totum import *\nM = unknown("M")\nr = unknown("r")\n'
+            + theorem("lapse", "show(partial(1 - 2 * M / r, r) > 0)", "M > 0, r > 0"),
+        ):
+            with self.subTest(opened=opened):
+                result = check(opened, "physics")
+                self.assertIn("so: (partial(", result["statement"])
+                self.assertEqual(result["statement"], proof_statement(opened))
+
+    def test_refuses_a_false_derivative_goal(self):
+        with self.assertRaisesRegex(Invalid, "false as stated"):
+            check('from totum import *\nx = unknown("x")\nF = field("F", "1", of=[x], order=2)\n'
+                  + theorem("g", "show(partial(F(x), x) >= 0)"), "physics")
+
+    def test_refuses_derivatives_in_a_motion(self):
+        with self.assertRaisesRegex(Invalid, "state them with show"):
+            check('from totum import *\nx = unknown("x")\nF = field("F", "1", of=[x], order=2)\n'
+                  + theorem("g", "lasts([(x, 1)], always=[x > 0], never_falls=[], so=[partial(F(x), x) > 0])"),
+                  "physics")
+
+    def test_refuses_a_field_or_partial_written_otherwise(self):
+        from totum.errors import ChemError
+        head = 'from totum import *\nx = unknown("x")\n'
+        goal = theorem("g", "show(partial(F(x), x) * 0 == 0)")
+        for declared, refusal in (('F = field("F", "1", [x], 2)\n', "Write field"),
+                                  ('F = field("F", "1", of=[x], order=9)\n', "order from 0 to 4"),
+                                  ('F = field("x", "1", of=[x], order=2)\n', "its own plain name"),
+                                  ('F = field("sin", "1", of=[x], order=2)\n', "rename the field"),
+                                  ('F = field("F", "1", of=[x], order=0)\n', "declared order 0")):
+            with self.subTest(declared=declared), self.assertRaisesRegex((Invalid, ChemError), refusal):
+                check(head + declared + goal, "physics")
+        # A root in a derivative needs a proof that it is positive, and a goal has no proof.
+        with self.assertRaisesRegex(Invalid, "supported exact formulas"):
+            check(head + theorem("g", "show(partial(sqrt(x), x) > 0)", "x > 0"), "physics")
+        with self.assertRaisesRegex(Invalid, "Write partial"):
+            check(head + 'F = field("F", "1", of=[x], order=2)\n' + theorem("g", "show(partial(F(x), x, x) == 0)"),
+                  "physics")
+        for word in ("field", "partial"):
+            with self.subTest(word=word), self.assertRaisesRegex(Invalid, "shadow"):
+                check(head + f"{word} = x\n" + theorem("g", f"show({word} > 0)"), "physics")
 
 
 class KeptComments(unittest.TestCase):
@@ -1762,6 +1934,66 @@ def positive():
         for decorator in ("@theorem(1)", "@theorem(example=[])", "@theorem(example=m)", "@theorem(name=3)"):
             with self.subTest(decorator), self.assertRaises(Invalid):
                 check(self.program(decorator), "physics")
+
+
+class CalledLaws(unittest.TestCase):
+    """A goal runs only the part of the library that its laws rest on: whole, most programs take 14 s to 5 minutes."""
+
+    RATE = ('from totum import *\nkin = use("kinetics")\nk = unknown("k", "s^-1")\na = unknown("a", "mol L^-1")\n'
+            '@theorem(example=[k == quantity("2 s^-1"), a == quantity("3 mol L^-1")])\ndef goal():\n'
+            '    with given(k > 0, a > 0):\n        return show(kin.rate(k, [a], [1]) > 0)\n')
+
+    def test_every_law_a_goal_may_call_can_be_cut(self):
+        # A pin whose library is written in a new way shows here. two_body_period is tried against its own simulation
+        # (it is a reduction), which takes 9 s, so it is left out.
+        for program, functions in formalize.LIBRARY.items():
+            laws = ((program, tuple(sorted(functions - {"two_body_period"}))),)
+            with self.subTest(program):
+                parts = formalize.cut_programs(laws)
+                public = parts[library._resolve_use(program, None)].public
+                self.assertEqual([f for f in laws[0][1] if not callable(getattr(public, f, None))], [])
+
+    def test_a_cut_library_states_the_same_goal_as_the_whole_one(self):
+        head = "from totum import *\n"
+        goals = [
+            ('m = use("mechanics")\nx = unknown("x", "kg")\nv = unknown("v", "m/s")\n', "x > 0, v > 0, v < quantity('1000 m/s')", "m.kinetic_energy(x, v) > 0"),
+            ('c = use("circuits")\nx = unknown("x", "ohm")\nv = unknown("v", "ohm")\n', "x > 0, v > 0", "c.in_parallel(x, v) < x"),
+            ('e = use("electrostatics")\nx = unknown("x", "C")\nv = unknown("v", "m")\n', "x > 0, v > 0", "e.force_exact(x, x, v) > 0"),
+            ('n = use("matter")\nx = unknown("x", "mol")\nv = unknown("v", "mol")\n', "x > 0, v > x", "n.particles(v) > n.particles(x)"),
+        ]
+        for definitions, given, claim in goals:
+            with self.subTest(claim):
+                program = f"{head}{definitions}@theorem\ndef goal():\n    with given({given}):\n        return show({claim})\n"
+                self.assertTrue(formalize.cut_programs(formalize.called_laws(program)))
+                # With nothing loaded before, or a program that another test ran whole would be used both times.
+                with formalize.only_these({}), unittest.mock.patch.object(formalize, "cut_programs", wraps=formalize.cut_programs) as used:
+                    cut = formalize.check(program, "physics")
+                used.assert_called_once()
+                with formalize.only_these({}), unittest.mock.patch.object(formalize, "cut_programs", return_value={}):
+                    self.assertEqual(formalize.check(program, "physics"), cut)
+
+    def test_a_program_that_cannot_be_cut_runs_whole(self):
+        program = ('from totum import *\ns = use("mechanics")\nx = unknown("x", "kg")\nv = unknown("v", "m/s")\n@theorem\n'
+                   "def goal():\n    with given(x > 0, v > 0):\n        return show(s.momentum(x, v) > 0)\n")
+        formalize.cut_programs.cache_clear()
+        with unittest.mock.patch.object(formalize, "Program", side_effect=formalize.NotCut("written in a new way")):
+            self.assertEqual(formalize.cut_programs(formalize.called_laws(program)), {})
+            self.assertEqual(formalize.check(program, "physics")["library"], ["mechanics.momentum"])
+        formalize.cut_programs.cache_clear()
+
+    def test_totum_does_not_keep_the_cut_programs(self):
+        # `use` elsewhere in the same process has to find the whole library, never a part.
+        with formalize.only_these({}):
+            formalize.check(self.RATE, "chemistry")
+            self.assertEqual(library._checked, {})
+
+    def test_a_goal_on_a_slow_program_fits_the_time_limit(self):
+        # Whole, kinetics takes minutes, and the site gives a check 15 s. In a process of its own, as there.
+        with tempfile.TemporaryDirectory() as folder:
+            job = Path(folder, "job.json")
+            job.write_text(json.dumps({"lease": "l", "program": self.RATE, "topic": "chemistry"}), encoding="utf-8")
+            done = subprocess.run([sys.executable, str(Path(formalize.__file__)), str(job), "-"], capture_output=True, text=True, timeout=15)
+        self.assertEqual(json.loads(done.stdout)["library"], ["kinetics.rate"], done.stdout + done.stderr)
 
 
 if __name__ == "__main__":

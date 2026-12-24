@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "@/shared/i18n/dictionaries/en.json";
 import { catalogSite } from "@/shared/testing/catalog-fixture";
 import { withGraph } from "@/shared/testing/graph-from-rest";
@@ -25,6 +25,8 @@ const root: Problem = {
   reduction: { by: "reducer", at: null },
   children: ["piece"],
   pieces: { total: 1, proved: 1 },
+  provedByPieces: null,
+  planCheck: null,
 };
 
 afterEach(() => {
@@ -162,4 +164,72 @@ it("shows a short summary whole, with no button", async () => {
   expect(container.querySelector("#problem-summary")?.classList.contains("line-clamp-5")).toBe(false);
   expect(container.querySelector('button[aria-controls="problem-summary"]')).toBeNull();
   unmount();
+});
+
+describe("a parent and its pieces, with the plan check", () => {
+  const reduction = (problem: Problem) => {
+    vi.stubGlobal("fetch", fakeApi(withGraph({
+      "GET /api/catalog/site": () => json(200, catalogSite),
+      "GET /api/points/problems/parent": () => json(200, { budget: 100, reviewed: true }),
+    })));
+    const piece: Problem = { ...root, id: "piece", title: "First piece", parent: root.id, status: "proved", plan: null, children: [] };
+    return render(<ProblemDetail problem={problem} others={[piece]} dict={en} locale="en" loginHref="/login" />, "/problems/parent?tab=reduction");
+  };
+  const gap = { why: "one step", theorem: "piece", statementSha256: "a".repeat(64), piece: "piece", matches: true };
+  const checked = { status: "checked" as const, at: "2026-12-22T10:00:00Z", error: null, parentMatches: true, gaps: [gap] };
+
+  it("says a parent was proved from its pieces, with the day, beside its status", async () => {
+    const { container, unmount } = await reduction({ ...root, status: "proved", provedByPieces: { at: "2026-12-22" }, planCheck: checked });
+    expect(container.querySelector("header [data-proved-by-pieces]")?.textContent).toBe(en.problem.pieces.provedBadge);
+    expect(container.querySelector("header")?.textContent).toContain(en.problem.pieces.provedBody.replace("{date}", "Dec 22, 2026"));
+    unmount();
+  });
+
+  it("says nothing of pieces closing a problem that was not closed by them", async () => {
+    const { container, unmount } = await reduction({ ...root, planCheck: checked });
+    expect(container.querySelector("[data-proved-by-pieces]")).toBeNull();
+    expect(container.querySelector("header")?.textContent).not.toContain(en.problem.pieces.provedBadge);
+    unmount();
+  });
+
+  it("shows a checked plan, and for each piece whether it states its gap, in words", async () => {
+    const { container, unmount } = await reduction({ ...root, planCheck: checked });
+    expect(container.querySelector("[data-plan-check=checked]")?.textContent).toContain(en.problem.pieces.check.checked);
+    expect(container.querySelector("#pieces [data-gap-matches=true]")?.textContent).toBe(en.problem.pieces.gap.matches);
+    unmount();
+    const differs = await reduction({ ...root, planCheck: { ...checked, gaps: [{ ...gap, matches: false }] } });
+    expect(differs.container.querySelector("#pieces [data-gap-matches=false]")?.textContent).toBe(en.problem.pieces.gap.differs);
+    differs.unmount();
+  });
+
+  it("says a plan waits for its check, and marks no piece meanwhile", async () => {
+    const { container, unmount } = await reduction({ ...root, planCheck: { ...checked, status: "queued", gaps: [] } });
+    expect(container.querySelector("[data-plan-check=queued]")?.textContent).toBe(en.problem.pieces.check.queued);
+    expect(container.querySelector("[data-gap-matches]")).toBeNull();
+    unmount();
+  });
+
+  it("says why a refused plan cannot close the problem, and links the guide", async () => {
+    const error = "Theorem 'parent' states its own claim instead of proving it from pieces.";
+    const { container, unmount } = await reduction({ ...root, planCheck: { ...checked, status: "refused", error, parentMatches: false, gaps: [] } });
+    const box = container.querySelector("[data-plan-check=refused]")!;
+    expect(box.textContent).toContain(en.problem.pieces.check.refused.replace("{error}", error));
+    expect(box.textContent).toContain(en.problem.pieces.check.cannotClose);
+    expect(box.querySelector("a")?.getAttribute("href")).toMatch(/docs\/reductions\.md$/);
+    unmount();
+  });
+
+  it("says a checked plan that proves another statement cannot close the problem", async () => {
+    const { container, unmount } = await reduction({ ...root, planCheck: { ...checked, parentMatches: false } });
+    const box = container.querySelector("[data-plan-check=checked]")!;
+    expect(box.textContent).toContain(en.problem.pieces.check.parentDiffers);
+    expect(box.textContent).not.toContain(en.problem.pieces.check.checked);
+    unmount();
+  });
+
+  it("shows nothing about a check while the API sends none", async () => {
+    const { container, unmount } = await reduction(root);
+    expect(container.querySelector("[data-plan-check]")).toBeNull();
+    unmount();
+  });
 });
