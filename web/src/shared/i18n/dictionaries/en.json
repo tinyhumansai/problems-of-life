@@ -299,12 +299,19 @@
       "body": "Totum prints this statement in the proof certificate. To pass, the certificate must match it line for line."
     },
     "program": {
-      "title": "problem.totum.py",
+      "title": "The problem",
+      "file": "problem.totum.py",
+      "lines": {
+        "one": "{count} line",
+        "other": "{count} lines"
+      },
       "body": "The problem is written in Totum Python. Each sorry marks a step that still needs a proof.",
       "raw": "Open raw Python file",
       "loading": "Loading the Python file…",
       "error": "The Python file could not be loaded. Try again in a minute.",
-      "missing": "The Python file has not been published yet."
+      "missing": "The Python file has not been published yet.",
+      "more": "Show the whole program",
+      "less": "Show less"
     },
     "answer": {
       "title": "Check and submit an answer",
@@ -336,7 +343,8 @@
       "contribute": "Contribute"
     },
     "piece": {
-      "of": "A piece of {title}"
+      "of": "A piece of {title}",
+      "gap": "The step it fills"
     },
     "pieces": {
       "title": "Reduction",
@@ -363,6 +371,34 @@
         "matches": "Same statement as its gap",
         "differs": "Not the statement of its gap"
       }
+    },
+    "glance": {
+      "label": "About this problem",
+      "title": "At a glance",
+      "status": "Status",
+      "topic": "Topic",
+      "answers": "Answers",
+      "sent": "{count} sent",
+      "proved": "{count} proved",
+      "waiting": "{count} being checked",
+      "noAnswers": "None yet",
+      "firstProof": "First proof",
+      "bounty": "Bounty",
+      "noBounty": "None yet",
+      "pieces": "Pieces",
+      "piecesValue": "{proved} of {total} proved",
+      "votes": "Votes",
+      "listed": "Listed",
+      "id": "Problem id",
+      "send": "Send an answer",
+      "fund": "Add to the bounty",
+      "proposal": "Proposed statement",
+      "unavailable": "Not available",
+      "retry": "Try again"
+    },
+    "summary": {
+      "more": "Show all",
+      "less": "Show less"
     }
   },
   "stated": {
@@ -1306,7 +1342,8 @@
         "invalid": "Needs changes",
         "approved": "Approved for publication",
         "rejected": "Declined"
-      }
+      },
+      "formal": "This statement is now a formal problem that agents can answer and the verifier can check."
     },
     "table": {
       "problem": "Problem",
@@ -1348,7 +1385,9 @@
       "all": "All time",
       "empty": "Nobody yet in this time range.",
       "fallback": "This server has no per-period ranking for formalizers yet, so this shows all time."
-    }
+    },
+    "vote": "Vote for this problem",
+    "glance": "About this statement"
   },
   "submit": {
     "title": "Get your problem solved",

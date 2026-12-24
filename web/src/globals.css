@@ -18,9 +18,9 @@
   }
 }
 
-/* The site's widest column: content stops growing at 1080px. */
+/* The site's widest column: content stops growing at 1240px. */
 @theme {
-  --container-site: 1080px;
+  --container-site: 1240px;
 }
 
 @theme inline {
@@ -289,7 +289,7 @@
 
 /*
   Strong colour coming in from the sides, behind everything: purple and red on the left, blue on the
-  right. Fixed, so it stays put while the page scrolls; the 1080px column sits over the quiet middle.
+  right. Fixed, so it stays put while the page scrolls; the 1240px column sits over the quiet middle.
 */
 body::before {
   content: "";
