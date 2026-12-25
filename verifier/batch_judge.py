@@ -73,16 +73,26 @@ MAX_TEXT_CHARS = 50_000
 PLAIN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?: [A-Za-z0-9_]+)*")
 MAX_NAME_CHARS = 40
 MAX_THEOREM_NAME_CHARS = 80  # a theorem name may be longer than an unknown's (#88)
-# The steps that name another statement by its number, and how long each is: ["use", statement,
-# which, into, given, bounds] and ["kept", statement, which, at, names, given, each]. A link of
-# `joined`, {"statement": statement, ...}, names one too.
-NAMING_STEPS = {"use": 6, "kept": 7}
+# The steps that name another statement by its number: how long each is, and where the numbers are.
+# ["use", statement, which, into, given, bounds] and ["kept", statement, which, at, names, given, each];
+# after 0.11.0 (totum's ADR 119) also ["ends", d, at, first, names, given, goes, names, given, start, below]
+# and ["at_end", d, at, first, names, given]. totum lists them in certificates/work.py (_STEPS_THAT_CITE).
+NAMING_STEPS = {"use": (6, (1,)), "kept": (7, (1,)), "ends": (11, (3, 6)), "at_end": (6, (3,))}
+# A field "statement" names one wherever it is: a link of `joined`, of `handover` and of a method, and the
+# side in the answer of `whether`. A list "sides" names the two sides of a split of `goes`. And a statement's
+# own "of" (what `refutes` refutes) and "back" (what `comes_back` comes back by). totum's _FIELDS_THAT_CITE,
+# _LISTS_THAT_CITE and _OUTER_FIELDS_THAT_CITE.
+NAMING_FIELD = "statement"
+NAMING_LIST = "sides"
+NAMING_OUTER = ("of", "back")
 # Every step of the totum versions this file was checked against (e39362c, 50ac9f0, 3ae335d, f9e66d0 and f680444).
 # 3ae335d added `window`, which compares two integrals (atoms) and names no statement. f9e66d0 (0.10.0) added
 # below, between_bound, box_bound, box_equation, complex_gamma_equation, complex_gamma_value, exp_midpoint,
 # exp_quadratic, exp_strict, gamma_positive, gamma_prime_sign, log_enclosure and pi_positive. Each takes atom
 # numbers, coordinates, sides or the number of a fact in its own proof (`why`, `reasons`), and none a statement
-# (certificates.py: only _use and _keep read self.statements). f680444 (0.11.0) added no step.
+# (certificates.py: only _use and _keep read self.statements). f680444 (0.11.0) added no step. The release after
+# 0.11.0 adds pi_between (an atom and a side), at_point and differentiated (a premise of the statement's own
+# `everywhere`, by its place, and its points and formulas): none names a statement (certificates/steps.py).
 # test_batch_judge.py fails if the installed totum has another: it might name a statement.
 KNOWN_STEPS = {
     "above", "absurd", "equal", "exists", "exp", "exp_add", "exp_bound", "exp_log", "exp_mono",
@@ -92,6 +102,7 @@ KNOWN_STEPS = {
     "below", "between_bound", "box_bound", "box_equation", "complex_gamma_equation", "complex_gamma_value",
     "exp_midpoint", "exp_quadratic", "exp_strict", "gamma_positive", "gamma_prime_sign", "log_enclosure",
     "pi_positive",
+    "at_point", "differentiated", "pi_between",
 }
 
 RESULTS = ("proved", "not_proved", "infra_error")
@@ -457,7 +468,7 @@ def read_theorem(theorem: str, data: dict, checked: certificates.Checked, open_g
         if why is not None:
             return {"untrusted": why}
         if len(found) < MAX_FOUND:
-            goal = render_goal(name, data, entry) if open_goal else None
+            goal = render_goal(name, data, entry, shown) if open_goal else None
             text = goal or render(name, shown)
             found.append(
                 {
@@ -479,8 +490,12 @@ def distrust(name: str, data: dict, theorem: dict, shown: list[list[str]]) -> st
       never have the same name.
     - No line has a control character, such as a line break.
     - Each statement the theorem shows or builds on concludes something: a claim in `always` or in
-      `goal`, which is where every rule of certificates.py but one keeps what it shows. "tells" keeps
-      it in `endings`, the answers that a method may give.
+      `goal`, which is where every rule of certificates.py but a few keeps what it shows. "tells" keeps
+      it in `endings`, the answers that a method may give, and "goes" in `ways`; "same_for_all" in the
+      statement `inner`, and a question about a motion in what it asks (`asked`). A `joined` may keep it
+      in `moments`, one after another (concludes()).
+    - After 0.11.0 a statement prints more names as they are: of fields, of motions that define numbers,
+      and of formulas (`let`). Each is plain too.
     """
     statements = data["statements"]
     if not is_plain(name, MAX_THEOREM_NAME_CHARS):
@@ -496,11 +511,14 @@ def distrust(name: str, data: dict, theorem: dict, shown: list[list[str]]) -> st
             if one in seen:
                 return not_plain(f"two unknowns are named {one!r:.60}")
             seen.add(one)
+        for one in other_names(statements[number]):
+            if not is_plain(one):
+                return not_plain(f"a field, a motion or a formula is named {one!r:.60}")
     if not all(line.isprintable() for lines in shown for line in lines):
         return "The certificate's statement has a control character in a line, so it cannot be trusted."
     for number in closure(data, theorem):
         statement = statements[number]
-        if not (has_claims(statement, "always") or has_claims(statement, "goal") or tells_something(statement)):
+        if not concludes(statement):
             return f"The certificate has a statement that concludes nothing: a {statement['rule']} statement with no claim."
     return None
 
@@ -530,18 +548,58 @@ def has_claims(statement: dict, word: str) -> bool:
     return isinstance(statement.get(word), list) and len(statement[word]) > 0
 
 
+def other_names(statement: dict) -> list[object]:
+    """The other names that a statement prints as they are: of each field (a jet of it), of each motion that
+    defines numbers (`follows`, also in `inner`) and of each formula (`let`)."""
+    found: list[object] = []
+    for atom in statement.get("atoms") or []:
+        if isinstance(atom, dict) and isinstance(atom.get("jet"), dict):
+            found.append(atom["jet"].get("name"))
+    for part in (statement, statement.get("inner")):
+        if isinstance(part, dict) and isinstance(part.get("follows"), list):
+            found += [one.get("name") if isinstance(one, dict) else one for one in part["follows"]]
+    for one in statement.get("let") or []:
+        found.append(one[0] if isinstance(one, list) and one else one)
+    return found
+
+
+def says_something(part: object) -> bool:
+    """Whether one part of an ending, a way or an assumption says something: a claim at a moment or from one on,
+    at the moments at which something is (`so`), or at moments one after another, each with what is so at it."""
+    if not isinstance(part, dict):
+        return False
+    moments = part.get("moments")
+    return (has_claims(part, "goal") or has_claims(part, "always") or has_claims(part, "so")
+            or (isinstance(moments, list) and bool(moments)
+                and all(has_claims(one, "goal") or has_claims(one, "up_to") for one in moments)))
+
+
+def concludes(statement: object) -> bool:
+    """Whether a statement concludes something (distrust)."""
+    if not isinstance(statement, dict):
+        return False
+    if has_claims(statement, "always") or has_claims(statement, "goal") or tells_something(statement):
+        return True
+    if statement.get("rule") == "joined" and says_something({"moments": statement.get("moments")}):
+        return True
+    if statement.get("rule") == "same_for_all":
+        return concludes(statement.get("inner"))
+    if statement.get("rule") == "whether":
+        return concludes(statement.get("asked"))
+    return False
+
+
 def tells_something(statement: dict) -> bool:
-    """Whether this is a `tells` statement in which each answer says something."""
-    endings = statement.get("endings")
+    """Whether this is a `tells` statement in which each answer says something, or a `goes` in which each way does."""
+    endings = statement.get({"tells": "endings", "goes": "ways"}.get(statement.get("rule"), ""))
     return (
-        statement.get("rule") == "tells"
-        and isinstance(endings, list)
+        isinstance(endings, list)
         and bool(endings)
         and all(
             isinstance(one, dict)
             and isinstance(one.get("says"), list)
             and bool(one["says"])
-            and all(has_claims(part, "goal") or has_claims(part, "always") for part in one["says"])
+            and all(says_something(part) for part in one["says"])
             for one in endings
         )
     )
@@ -575,36 +633,37 @@ def fingerprint(data: dict, theorem: dict) -> str:
     entry = {
         "name": theorem["name"],
         "shows": [place[number] for number in theorem["shows"]],
-        "statements": [renumbered(data["statements"][number], place) for number in order],
+        "statements": [renumbered(data["statements"][number], place, outer=True) for number in order],
     }
     canonical = json.dumps(entry, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def used(node: object) -> int | None:
-    """The statement that a node names, if it is a step or a link that uses one: None otherwise."""
-    if (
-        isinstance(node, list)
-        and len(node) > 1
-        and isinstance(node[0], str)
-        and NAMING_STEPS.get(node[0]) == len(node)
-        and type(node[1]) is int
-    ):
-        return node[1]
-    if isinstance(node, dict) and type(node.get("statement")) is int:
-        return node["statement"]
-    return None
+def cited(node: object, outer: bool = False) -> list[int]:
+    """The statements that a node names by their numbers, if it is a step, a link or a part that uses some.
+
+    `outer` is set for a statement itself, whose own "of" and "back" name one too."""
+    if isinstance(node, list) and len(node) > 1 and isinstance(node[0], str) and node[0] in NAMING_STEPS:
+        size, places = NAMING_STEPS[node[0]]
+        return [node[n] for n in places if len(node) == size and type(node[n]) is int]
+    found: list[int] = []
+    if isinstance(node, dict):
+        if type(node.get(NAMING_FIELD)) is int:
+            found.append(node[NAMING_FIELD])
+        if isinstance(node.get(NAMING_LIST), list):
+            found += [one for one in node[NAMING_LIST] if type(one) is int]
+        if outer:
+            found += [node[key] for key in NAMING_OUTER if type(node.get(key)) is int]
+    return found
 
 
 def built_on(statement: object, count: int) -> set[int]:
     """The numbers of the statements that one statement uses. Anything that looks like a use counts."""
-    found: set[int] = set()
+    found: set[int] = {number for number in cited(statement, outer=True) if 0 <= number < count}
     waiting = [statement]
     while waiting:
         node = waiting.pop()
-        number = used(node)
-        if number is not None and 0 <= number < count:
-            found.add(number)
+        found |= {number for number in cited(node) if 0 <= number < count}
         if isinstance(node, list):
             waiting.extend(node)
         elif isinstance(node, dict):
@@ -612,18 +671,25 @@ def built_on(statement: object, count: int) -> set[int]:
     return found
 
 
-def renumbered(node: object, place: dict[int, int]) -> object:
+def renumbered(node: object, place: dict[int, int], outer: bool = False) -> object:
     """A copy of a statement, with each statement number it uses changed to its place in the certificate."""
-    number = used(node)
     if isinstance(node, list):
         copy = [renumbered(one, place) for one in node]
-        if number in place:
-            copy[1] = place[number]
+        if len(node) > 1 and isinstance(node[0], str) and node[0] in NAMING_STEPS:
+            size, places = NAMING_STEPS[node[0]]
+            for n in places:
+                if len(node) == size and type(node[n]) is int and node[n] in place:
+                    copy[n] = place[node[n]]
         return copy
     if isinstance(node, dict):
         copy = {key: renumbered(value, place) for key, value in node.items()}
-        if number in place:
-            copy["statement"] = place[number]
+        keys = [NAMING_FIELD, *(NAMING_OUTER if outer else ())]
+        for key in keys:
+            if type(node.get(key)) is int and node[key] in place:
+                copy[key] = place[node[key]]
+        if isinstance(node.get(NAMING_LIST), list):
+            copy[NAMING_LIST] = [place.get(one, one) if type(one) is int else renumbered(one, place)
+                                 for one in node[NAMING_LIST]]
         return copy
     return node
 

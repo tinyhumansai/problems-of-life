@@ -1,7 +1,13 @@
-"""Read a declarative Totum goal and render its statement without attempting its proof."""
+"""Read a declarative Totum goal and render its statement without attempting its proof.
+
+A goal written the way a reduction plan writes a gap, with `with stated(...)` around what it returns, is stated by
+totum itself instead: totum runs it, in the sandbox the check runs in, and its statement is pinned in the words
+the judges read off a proof of it (check_stated, at the end of this file).
+"""
 
 import annotationlib
 import ast
+import builtins
 import contextlib
 import functools
 import inspect
@@ -10,18 +16,22 @@ import json
 import operator
 import random
 import re
+import subprocess
 import sys
+import tempfile
 import tokenize
 import unicodedata
 from fractions import Fraction
 from pathlib import Path
 
-from totum import certificates, checker, cos, exact, exp, library, log, pi, prover, prover_core, quantity, sin, sqrt, witness
-from totum.orbits import _check_goal, _has_a_state, _how_long
+import totum
+from totum import certificates, cos, exact, exp, log, pi, prover, quantity, sin, sqrt
 from totum.errors import ChemError
-from totum.evidence import gather, shown_here
 
-from goal_statement import canonical_goal
+from goal_statement import canonical_goal, checked_words, render_goal
+# The parts of totum that moved after 0.11.0 (totum PR #643), from whichever layout is installed.
+from totum_modules import (_check_goal, _has_a_state, _how_long, certificate_part, checker, gather, library,
+                           prover_core, shown_here, witness)
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,39}")
 # A theorem name may be longer than a variable's: some come from a repository whose names they have to match (#88).
@@ -153,7 +163,7 @@ NOT_IN_JOINED = {
 
 # Whether the totum installed here can say that one method tells how a motion ends. A goal that its solver could
 # not prove, because the judges' totum is older, is refused.
-TELLS = "tells" in certificates._FIELDS
+TELLS = "tells" in certificate_part("_FIELDS")
 # The name of an answer in a tells goal, as totum's ending takes it: plain words, as it is printed.
 ENDING_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]*(?: [A-Za-z0-9]+)*")
 
@@ -566,14 +576,22 @@ def docstrings(tree):
             yield owner, place
 
 
-def require_readable_strings(program):
+def require_readable_strings(program, plain_fstrings=False):
     """The site's gates read a program with its comments and triple-quoted strings blanked (stripNonCode in
     pol-golang-backend internal/catalog/substance.go), taking a triple-quoted string to end at the first three
     quotes, escaped or not. So nothing written in a string may read as code there: a docstring is one string in
     triple quotes, and no triple-quoted string holds its own closing quotes. Comments are safe as long as that
-    holds."""
+    holds.
+
+    With `plain_fstrings` (a goal that totum states, check_stated), an f-string is taken if those gates read it as
+    one string too: on one line, in single quotes, with no quote of its own kind, no # and no backslash inside.
+    The gates then copy it through whole, as they do any other string, and its code stays in sight."""
     source = Source(program)
-    for token in source.tokens:
+    for at, token in enumerate(source.tokens):
+        if plain_fstrings and token.type == getattr(tokenize, "FSTRING_START", None):
+            require(plain_fstring(source, at), f"Line {token.start[0]}: write an f-string on one line, in one pair "
+                    "of quotes, with no quote of its kind, # or backslash inside, or write the string without f.")
+            continue
         require(not tokenize.tok_name[token.type].endswith("STRING_START"),
                 f"Line {token.start[0]}: write strings without an f-string or t-string.")
         if token.type == tokenize.STRING:
@@ -587,6 +605,25 @@ def require_readable_strings(program):
                    if t.type == tokenize.STRING and source.at(node) <= source.where(t) < source.at(node, end=True)]
         require(len(strings) == 1 and strings[0].lstrip("rRuU")[:3] in TRIPLE_QUOTES,
                 f"Line {node.lineno}: write a docstring as one string in triple quotes, \"\"\"like this\"\"\".")
+
+
+def plain_fstring(source, at):
+    """Whether the f-string that starts at token `at` is one that stripNonCode reads as one string (above)."""
+    start = source.tokens[at]
+    quote = start.string.lstrip("fFrR")
+    if quote not in ('"', "'"):
+        return False
+    depth = 0
+    for token in source.tokens[at:]:
+        depth += token.type == tokenize.FSTRING_START
+        depth -= token.type == tokenize.FSTRING_END
+        if depth == 0:
+            if token.end[0] != start.start[0]:
+                return False
+            line = source.lines[start.start[0] - 1]
+            inside = line[start.end[1]:token.start[1]]
+            return quote not in inside and "#" not in inside and "\\" not in inside
+    return False
 
 
 def parse(program):
@@ -900,6 +937,8 @@ def called_laws(program):
 
 def check(program, topic):
     program = read(program)
+    if is_stated(program):
+        return check_stated(program, topic)
     laws = called_laws(program)
     parts = {} if all(library._resolve_use(name, None) in library._checked for name, _ in laws) else cut_programs(laws)
     with only_these(parts) if parts else contextlib.nullcontext():
@@ -910,7 +949,9 @@ def check_goal(program, topic):
     theorem, nodes, local, definitions, assumptions, example, instance, returned, calls = parse(program)
     require_readable_strings(program)
     require(all(isinstance(call.func, ast.Name) and call.func.id in ("show","lasts","happens","joined","reaches","tells")
-                for call in calls), "State the goal with show, lasts, happens, joined, reaches or tells.")
+                for call in calls), "State the goal with show, lasts, happens, joined, reaches or tells."
+            + (" The other words of totum (same_for_all, goes, whether, ...) are stated by totum: return the goal "
+               'inside with stated("what is left to show"):, and prove every other theorem.' if STATED_GOALS else ""))
     needed = {ref.id for ref in dependencies([*assumptions, *example, *instance, *calls], definitions)
               if isinstance(ref, ast.Name) and ref.id in definitions}
     require(needed == definitions.keys(), "Remove unused model definitions.")
@@ -1173,6 +1214,8 @@ def accept(program, topic):
     the library. A goal that totum could not run on one exact case, or that calls no law, says nothing a number
     could not (team#274)."""
     result = check(program, topic)
+    if is_stated(read(program)):
+        return accept_stated(result, topic)
     calls = parse(program)[-1]
     for call in calls:
         word = call.func.id
@@ -1564,6 +1607,218 @@ def unreadable(error):
     if len(said.encode("utf-8")) > room:
         return head + said.encode("utf-8")[: room - 3].decode("utf-8", "ignore") + "..." + hint
     return head + said.rstrip(".") + "." + hint
+
+
+# --- Goals that totum states: `with stated(...)` -------------------------------------------------------------------
+#
+# The reader above builds a goal's statement itself, word by word, as the 0.11.0 release writes it. The releases after
+# 0.11.0 say much more (numbers the same for all, how a motion goes, moments by a deadline, whole numbers and fields
+# in motions, names for formulas, questions, ...), and totum can state each of those with no proof: a theorem that
+# returns it inside `with stated("what is left to show"):`, as a reduction plan states its gaps (docs/reductions.md).
+# So such a goal is run by totum, in the sandbox of this check, as plan_check.py runs a plan. Its proof file is read
+# again by the certificate checker, and the stated statement is pinned as the judges render a proof of it
+# (goal_statement.render_goal). The program is published as it is: a solver replaces the stated block by a proof.
+
+# What the check may spend on totum's run: its container stops it at 15 s (pol-golang-backend kube_formalize.go).
+STATED_SECONDS = 12
+# Whether the totum installed here states and prints the words of the releases after 0.11.0. An older judge could
+# not check an answer to such a goal, so it is refused there, as a tells goal is (TELLS).
+STATED_GOALS = "same_for_all" in certificate_part("_FIELDS")
+STATED_COMMENT = ("# Prove it: take away this with stated(...), and prove in its place what it returns. Keep the\n"
+                  "# unknowns and the let(...) names as they are: the judges compare the words that they print.")
+# What a Python program may name without defining it: totum's words, and Python's own.
+KNOWN_NAMES = set(totum.__all__) | set(dir(builtins))
+# What else a stated goal may import, to work out exact numbers: what gives the same numbers on every run.
+STATED_MODULES = {"fractions", "functools", "itertools", "math"}
+
+
+def is_theorem(node):
+    """Whether a top-level function is a theorem: @theorem, or @theorem(...)."""
+    if not isinstance(node, ast.FunctionDef):
+        return False
+    marks = [mark.func if isinstance(mark, ast.Call) else mark for mark in node.decorator_list]
+    return any(isinstance(mark, ast.Name) and mark.id == "theorem" for mark in marks)
+
+
+def stated_blocks(node):
+    """The `with stated(...)` blocks inside a function."""
+    return [part for part in ast.walk(node) if isinstance(part, ast.With) and any(
+        isinstance(item.context_expr, ast.Call) and isinstance(item.context_expr.func, ast.Name)
+        and item.context_expr.func.id == "stated" for item in part.items)]
+
+
+def is_stated(program):
+    """Whether a program states its goal with `with stated(...)` in one of its theorems."""
+    try:
+        tree = ast.parse(program)
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    return any(is_theorem(node) and stated_blocks(node) for node in tree.body)
+
+
+def defined_names(tree):
+    """Every name that a program binds anywhere: assignments, functions, their arguments, loops, comprehensions."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            found.add(node.id)
+        elif isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            found.add(node.name)
+        elif isinstance(node, ast.arg):
+            found.add(node.arg)
+        elif isinstance(node, ast.alias):
+            found.add((node.asname or node.name).split(".")[0])
+    return found
+
+
+def stated_goal_starter(program, block):
+    """The published goal: the program as it is, with a comment above its stated block that says what to do."""
+    lines = program.split("\n")
+    at = block.lineno - 1
+    indent = lines[at][:len(lines[at]) - len(lines[at].lstrip())]
+    comment = STATED_COMMENT.split("\n")
+    if [line.strip() for line in lines[max(0, at - len(comment)):at]] != comment:
+        lines[at:at] = [indent + line for line in comment]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def run_totum(program, seconds):
+    """totum --proofs on the program, in a folder of its own: the proof file's data."""
+    with tempfile.TemporaryDirectory(prefix="pol-goal-") as folder:
+        source = Path(folder) / "problem.totum.py"
+        source.write_text(program, encoding="utf-8")
+        proofs = Path(folder) / "proofs.json"
+        try:
+            run = subprocess.run([sys.executable, "-I", "-m", "totum", "--proofs", str(proofs), str(source)],
+                                 capture_output=True, text=True, timeout=seconds, cwd=folder, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            raise Invalid(f"totum did not finish the goal within {seconds} seconds, and the check stops there. Make it "
+                          "quicker: fewer or simpler formulas, or a library program that loads faster.") from None
+        # A goal that is stated and not proved is unfinished, which totum counts as a pass (exit code 0). An error, or a
+        # claim of the program that does not hold, exits with 1.
+        said = " ".join(line.split(": error: ", 1)[-1] for line in (run.stdout + run.stderr).splitlines()
+                        if ": error: " in line)
+        require(run.returncode == 0 and proofs.is_file(),
+                f"totum could not state the goal: {said}" if said else "totum could not state the goal.")
+        return json.loads(proofs.read_text(encoding="utf-8"))
+
+
+def check_stated(program, topic, seconds=STATED_SECONDS):
+    """A goal that totum states, `with stated(...)`: run it, check its proof file again, and render the statement."""
+    require(STATED_GOALS, "The totum that the judges run cannot pin a goal stated with `with stated(...)` yet. Write "
+            "it as one @theorem that returns the goal (skills/contributors/formalize-a-problem).")
+    require_readable_strings(program, plain_fstrings=True)
+    tree = ast.parse(program)
+    body = tree.body
+    require(any(isinstance(node, ast.ImportFrom) and node.module == "totum" and node.level == 0
+                and [one.name for one in node.names] == ["*"] for node in body),
+            "Write from totum import * at the top of the program.")
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            modules = [one.name for one in node.names] if isinstance(node, ast.Import) else [node.module]
+            require(all(one in STATED_MODULES | {"totum"} for one in modules) and not getattr(node, "level", 0),
+                    f"Line {node.lineno}: import only {', '.join(sorted(STATED_MODULES))} besides totum.")
+    from pol import ProgramRefused, review_program  # goal_statement put cli/ on the path once
+    try:
+        review_program(program)
+    except ProgramRefused as error:
+        raise Invalid(str(error)) from None
+    goals = [(node, block) for node in body if is_theorem(node) for block in stated_blocks(node)]
+    require(len(goals) == 1 and len(stated_blocks(tree)) == 1,
+            "State one goal, with one `with stated(...)` block in one @theorem. Prove every other theorem.")
+    theorem, block = goals[0]
+    require(THEOREM_NAME.fullmatch(theorem.name) and theorem.name != "stated",
+            "Give the theorem a plain name of at most 80 letters, digits and _.")
+    # It may share its `with` with what the goal holds under, as in `with kept, stated("..."):`.
+    context = next(item.context_expr for item in block.items if isinstance(item.context_expr, ast.Call)
+                   and isinstance(item.context_expr.func, ast.Name) and item.context_expr.func.id == "stated")
+    require(len(context.args) == 1 and not context.keywords, 'Write with stated("what is left to show"): around the goal.')
+    why = context.args[0].value if isinstance(context.args[0], ast.Constant) else None
+    require(isinstance(why, str) and 0 < len(why) <= 300 and why.isascii() and why.isprintable(),
+            "Say what is left to show in stated(...) in printable ASCII, at most 300 characters.")
+    inner = block
+    while len(inner.body) == 1 and isinstance(inner.body[0], ast.With):
+        inner = inner.body[0]  # what holds at every point, as in with everywhere(...): return tells(...)
+    require(isinstance(inner.body[-1], ast.Return) and inner.body[-1].value is not None
+            and all(isinstance(node, ast.Assign) for node in inner.body[:-1]),
+            'Return the goal inside the stated block, after named formulas at most: with stated("..."): return goes(...).')
+    require(not any(isinstance(node, ast.Name) and node.id == "sorry" for node in ast.walk(tree)),
+            "Leave out sorry: the goal is what the stated block returns, and every other theorem is proved.")
+    # The guard of each word: a program that names a word the totum here does not have is refused in plain words,
+    # instead of failing to run.
+    defined = defined_names(tree)
+    unknown_words = sorted({node.id for node in ast.walk(tree) if isinstance(node, ast.Name)
+                            and isinstance(node.ctx, ast.Load) and node.id not in defined | KNOWN_NAMES})
+    require(not unknown_words, f"The totum that the judges run has no {', '.join(unknown_words[:5])}, and the "
+            "program does not define it.")
+    data = run_totum(program, seconds)
+    checked = certificates.check(data)
+    require(not checked.problems, "The second check of the goal's proof file failed: "
+            + "; ".join(str(problem) for problem in checked.problems[:3]))
+    places = [i for i, entry in enumerate(data["theorems"]) if entry["name"] == theorem.name]
+    require(len(places) == 1, f"Name one theorem {theorem.name}.")
+    words = checked_words(data, checked)
+    resting = {name: opened for name, _, opened in checked.resting}
+    require([(name, said) for name, said, _ in resting.get(theorem.name, [])] == [(theorem.name, why)],
+            f"Theorem {theorem.name} should state its goal with `with stated(...)` and rest on nothing else.")
+    require(len(resting) == 1, "Prove every theorem but the goal, or leave it out: only the goal is stated.")
+    entry = data["theorems"][places[0]]
+    statement = render_goal(theorem.name, data, entry, words[places[0]])
+    require(statement is not None,
+            "totum states this goal, but its words cannot be pinned: use unknowns with plain one-word names (not pi), "
+            "no bound below on an unknown, and the words of numbers, motions and questions that the site reads "
+            "(cli/pol.py printed_goal).")
+    require(len(statement.encode()) <= MAX_STATEMENT_BYTES,
+            f"The rendered goal is too long: {len(statement.encode()):,} bytes, and the site keeps "
+            f"{MAX_STATEMENT_BYTES // 1024} KiB. Name long formulas with let(...), or state less.")
+    starter = stated_goal_starter(program, block)
+    require_same_code(starter, program)
+    require_no_encoding(starter)
+    require(len(starter.encode()) <= MAX_STARTER_BYTES, f"The published goal would be over {MAX_STARTER_BYTES // 1024} KiB.")
+    called = {node.func.id for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    constructs = sorted((called & set(totum.__all__)) | {"stated"})
+    examples = [node for node in ast.walk(theorem) if isinstance(node, ast.keyword) and node.arg == "example"]
+    return {"theorem": theorem.name, "statement": statement, "starter": starter, "constructs": constructs,
+            "instance": ["stated: totum checked the example it was given"] * bool(examples),
+            "library": sorted(stated_laws(tree))}
+
+
+def stated_laws(tree):
+    """The laws a program calls: `p.f(...)` where `p = use("program")`, or `use("program").f(...)`."""
+    programs = {node.targets[0].id: node.value.args[0].value for node in ast.walk(tree)
+                if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
+                and node.value.func.id == "use" and len(node.value.args) == 1
+                and isinstance(node.value.args[0], ast.Constant) and isinstance(node.value.args[0].value, str)}
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            owner = node.func.value
+            if isinstance(owner, ast.Name) and owner.id in programs:
+                found.add(f"{programs[owner.id]}.{node.func.attr}")
+            elif (isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name) and owner.func.id == "use"
+                  and len(owner.args) == 1 and isinstance(owner.args[0], ast.Constant)):
+                found.add(f"{owner.args[0].value}.{node.func.attr}")
+    return found
+
+
+# The laws that make a goal about the sky one about gravity or spacetime (check_astronomy, for goals stated here).
+SKY_LAWS = {"interacting_bodies.gravity", *(f"{p}.{n}" for p in ("orbits", "spacetime", "curved_spacetime")
+                                           for n in LIBRARY[p])}
+
+
+def accept_stated(result, topic):
+    """accept's rules for a goal that totum states: it checks an example, and it builds on the library."""
+    require(result["instance"], "Give the goal an exact example, with example=[x == 2, ...] in @theorem(...), given(...) "
+            "or the motion. Totum checks it against your assumptions and the goal.")
+    laws = ", ".join(TOPIC_LAWS.get(topic, TOPIC_LAWS["physics"]))
+    require(result["library"], f"Build the goal on a law of the library, not on inline formulas or rates: load a "
+            f'program with use("...") and call one of its functions. For {topic}: {laws}.')
+    # The reader above checks that a law changes the goal when its formula is changed; a stated goal is not read
+    # here, so the law has to be one of these.
+    require(topic != "astronomy" or SKY_LAWS & set(result["library"]),
+            "Use Totum's gravity model (interacting_bodies.gravity) in the rates, or an orbits or spacetime formula.")
+    return result
 
 
 def main():

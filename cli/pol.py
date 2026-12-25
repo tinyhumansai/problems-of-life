@@ -171,8 +171,71 @@ print(json.dumps(found))
 
 GOAL_MARKER = "\n  # Totum open goal v1"
 
+# The certificate checker's functions that canonical_goal reads. Up to 0.11.0 totum has them all in totum.certificates;
+# the releases after it keep each in a module of that package (totum PR #643), named here.
+CERTIFICATE_PARTS = {
+    "_FIELDS": "statement_reader",
+    "_read_statement": "statement_reader",
+    "_run": "witnesses",
+    "_read_residual": "rules_numbers",
+    "_formula_in_words": "printing",
+}
 
-def canonical_goal(certificates, name, raw):
+
+def certificate_part(certificates, name):
+    """One of the certificate checker's functions, wherever the installed totum keeps it. None if it has none."""
+    import importlib
+
+    found = getattr(certificates, name, None)
+    if found is None and name in CERTIFICATE_PARTS:
+        try:
+            found = getattr(importlib.import_module(f"{certificates.__name__}.{CERTIFICATE_PARTS[name]}"), name, None)
+        except ImportError:
+            found = None
+    return found
+
+
+def says_new_words(certificates):
+    """Whether this totum's certificate checker reads the statements of the releases after 0.11.0 (same_for_all, ...)."""
+    fields = certificate_part(certificates, "_FIELDS")
+    return fields is not None and "same_for_all" in fields
+
+
+def canonical_goal(certificates, name, raw, words=None):
+    """Render a checked open-goal statement: the same text for the statement of a goal and of any proof of it.
+
+    A statement of the kinds that goals had up to 0.11.0 is renumbered (renumbered_goal), so that its text
+    does not depend on the order in which a program or its proof met the unknowns: goals pinned so far keep their
+    text. Any other statement that a totum after 0.11.0 can print is printed as the certificate checker printed it
+    (printed_goal, from `words`, the checker's lines for it). None when neither can say it faithfully: then no
+    answer can match it, and a goal is refused.
+    """
+    text = renumbered_goal(certificates, name, raw)
+    return text if text is not None else printed_goal(certificates, name, raw, words)
+
+
+# The parts of a statement that renumbered_goal renumbers or that do not print. On a totum after 0.11.0, a statement
+# with any other part (a moment by a deadline, numbers the same for all, fields, names for formulas, ...) is left to
+# printed_goal, as renumbering would leave that part's atoms as they were.
+RENUMBERED_PARTS = {"rule", "atoms", "given", "always", "start", "throughout", "goal", "rates", "fixed", "witness",
+                    "at_once", "endings", "open", "values", "sure", "partial_words", "given_words"}
+
+
+def at_defaults(found, kept=()):
+    """Whether every part of a dataclass but those in `kept` is as it is when nothing is said of it."""
+    import dataclasses
+
+    for part in dataclasses.fields(found):
+        if part.name in kept:
+            continue
+        default = (part.default if part.default is not dataclasses.MISSING
+                   else part.default_factory() if part.default_factory is not dataclasses.MISSING else None)
+        if getattr(found, part.name) != default:
+            return False
+    return True
+
+
+def renumbered_goal(certificates, name, raw):
     """Render a checked open-goal statement independent of proof atom numbering."""
     from dataclasses import replace
     from fractions import Fraction
@@ -181,13 +244,18 @@ def canonical_goal(certificates, name, raw):
 
     if raw["rule"] not in ("numbers", "partials", "lasts", "happens", "joined", "reaches", "tells") or raw.get("events"):
         return None
-    statement = certificates._read_statement(raw)
+    statement = certificate_part(certificates, "_read_statement")(raw)
+    later = says_new_words(certificates)
+    if later and not (at_defaults(statement, RENUMBERED_PARTS)
+                        and all(at_defaults(part, ("each", "goal", "always")) for one in statement.endings
+                                for part in one.says)):
+        return None
     # A claim with partial derivatives (totum's partial, of a formula or of a field): the proof file keeps the
     # derivatives only in its residuals, as the algebra after them has expanded them away. The words are the
     # residuals replayed, as totum's checker prints them, so the goal says what was differentiated.
     replay, rows, premises = None, [], []
     if raw["rule"] == "partials":
-        replay = [getattr(certificates, name, None) for name in ("_run", "_read_residual", "_formula_in_words")]
+        replay = [certificate_part(certificates, name) for name in ("_run", "_read_residual", "_formula_in_words")]
         rows = raw.get("residuals") or [None] * len(statement.always)
         premises = [one.get("residual") if isinstance(one, dict) else one
                     for one in raw.get("given_residuals") or [None] * len(statement.given)]
@@ -204,7 +272,10 @@ def canonical_goal(certificates, name, raw):
         return None
     atoms = statement.atoms
     names = [atom.name for atom in atoms if atom.kind == "unknown"]
-    if (any(atom.above is not None for atom in atoms) or len(set(names)) != len(names)
+    # A bound below prints as if it were "above 0" (in 0.11.0 and after, in the certificates' words), so a statement
+    # with one could print as a goal that it does not prove.
+    if (any(atom.above is not None or getattr(atom, "below", None) is not None for atom in atoms)
+            or len(set(names)) != len(names)
             or any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?: [A-Za-z0-9_]+)*", name)
                    or len(name) > 40 for name in names)):
         return None
@@ -384,17 +455,96 @@ def canonical_goal(certificates, name, raw):
             return None
         stable = replace(stable, partial_words=words[0],
                          given_words=words[1] if any(trace is not None for trace in premises) else [])
+    if later:
+        # Which atoms have a value, by their places as they were: a statement renumbered drops it (totum's Statement).
+        stable = replace(stable, values={})
     return name + "\n" + "\n".join("  " + line for line in certificates.in_words(stable)) + GOAL_MARKER
 
 
-def canonical_goals(certificates, name, raws):
+# The rules whose statements printed_goal prints: their words are made when the statement is read, and say all of it.
+# "partials" prints the residuals that only a check replays, and the rules that write their own words are left out.
+PRINTED_RULES = {"numbers", "lasts", "happens", "hits", "eventually", "joined", "reaches", "settles", "tells", "goes",
+                 "same_for_all", "whether"}
+# The atoms whose words are their own: a plain name cannot print as one of them. A box root ("root of ..."), Gamma,
+# erf and the others are left out until a goal needs them.
+PRINTED_ATOMS = {"unknown", "whole", "pi", "root", "inverse", "exp", "log", "sin", "cos", "whole_turn", "integral",
+                 "open", "jet", "follow", "floor", "least"}
+# A name that a statement prints as it is: one word, so that it cannot read as two atoms or as words of a line.
+PRINTED_NAME = r"[A-Za-z][A-Za-z0-9_]{0,39}"
+# The name of an answer of tells or a way of goes, which the words print in quotes.
+WAY_NAME = r"[A-Za-z][A-Za-z0-9]*(?: [A-Za-z0-9]+)*"
+
+
+def printed_goal(certificates, name, raw, words=None):
+    """A statement of a totum after 0.11.0, in the words that its certificate checker prints, with nothing renumbered.
+
+    Since totum 0.6.0 two proofs of one statement print one text (totum's ADR 71): the atoms of what it says come
+    first, in the order the program makes them, and those that only a proof needs after them, in no words. So the
+    stated goal and a proof of it print alike, as long as the proof keeps the program's unknowns (and its `let`
+    names, which only the words print). `words` are the checker's lines for the statement: some words are known
+    only once it is checked (a number that `same_for_all` shows by its formula is printed without it). Without
+    them, only an open statement is printed, which the checker never checks, from its words as it is read.
+
+    Only what prints faithfully is taken: the rules and atoms above, names of one plain word (an unknown named "pi"
+    prints as the angle), no bound below (it prints as "above 0"), and a question without its answer, so that a
+    proof of either side prints the question that was asked. None otherwise, and always on 0.11.0 and
+    before, whose goals renumbered_goal prints.
+    """
+    import re
+
+    if not says_new_words(certificates) or not isinstance(raw, dict) or raw.get("rule") not in PRINTED_RULES:
+        return None
+    inside = raw.get("inner") or raw.get("asked") or {}
+    if inside and (not isinstance(inside, dict) or inside.get("rule") not in PRINTED_RULES - {"same_for_all", "whether"}):
+        return None
+    try:
+        statement = certificate_part(certificates, "_read_statement")(raw)
+    except Exception:  # A statement that totum cannot read says nothing here.
+        return None
+    parts = [statement, *(one for one in (getattr(statement, "inner", None), getattr(statement, "asked", None))
+                          if one is not None)]
+    atoms = statement.atoms
+    plain = re.compile(PRINTED_NAME)
+    names = [atom.name for atom in atoms if atom.kind in ("unknown", "whole")]
+    printed = [*names, *(atom.name for atom in atoms if atom.kind == "jet"),
+               *(one.name for part in parts for one in part.follows), *(one.name for one in statement.lets)]
+    if (any(atom.kind not in PRINTED_ATOMS or atom.below is not None or atom.range is not None for atom in atoms)
+            or len(set(names)) != len(names) or "pi" in names
+            or not all(isinstance(one, str) and plain.fullmatch(one) for one in printed)):
+        return None
+    ways = [one.name for part in parts for one in part.endings]
+    if not all(isinstance(one, str) and len(one) <= 80 and re.fullmatch(WAY_NAME, one) for one in ways):
+        return None
+    if words is None:
+        if not raw.get("open"):
+            return None
+        try:
+            words = certificates.in_words(statement)
+        except Exception:  # Words that totum does not print say nothing here.
+            return None
+    lines = [str(line) for line in words]
+    if statement.rule == "whether" and "answer" in raw:
+        # The last line of an answered question is its answer, which an open one does not have.
+        if not lines or not lines[-1].startswith("answer: "):
+            return None
+        lines = lines[:-1]
+    if not lines or not all(line.isprintable() for line in lines):
+        return None
+    return name + "\n" + "\n".join("  " + line for line in lines) + GOAL_MARKER
+
+
+def canonical_goals(certificates, name, raws, words=None):
     """Render an open goal of one or more parts: each part as canonical_goal does, sorted, one per block.
 
     A program may state several goals (`return show(a) and show(b)`); a proof shows each of them. The parts
     are sorted, so neither the order in which they were written nor the order of the proof matters. With one
-    part the text is exactly canonical_goal's, so goals pinned before stay as they were.
+    part the text is exactly canonical_goal's, so goals pinned before stay as they were. `words`, if given, are
+    the certificate checker's lines for each of `raws`, in order.
     """
-    parts = [canonical_goal(certificates, name, raw) for raw in raws]
+    words = [None] * len(raws) if words is None else list(words)
+    if len(words) != len(raws):
+        return None
+    parts = [canonical_goal(certificates, name, raw, said) for raw, said in zip(raws, words)]
     if not parts or any(part is None for part in parts) or len(set(parts)) != len(parts):
         return None
     return "\n".join(sorted(parts))
@@ -412,9 +562,9 @@ theorems = [[str(name), [[str(line) for line in lines] for lines in shown]] for 
 with open(sys.argv[2], "w", encoding="utf-8") as out:
     goals = []
     if sys.argv[3] and not checked.problems:
-        for entry, (name, _) in zip(data["theorems"], checked.theorems):
+        for entry, (name, shown) in zip(data["theorems"], checked.theorems):
             if name == sys.argv[4] and entry["shows"]:
-                result = canonical_goals(certificates, name, [data["statements"][n] for n in entry["shows"]])
+                result = canonical_goals(certificates, name, [data["statements"][n] for n in entry["shows"]], shown)
                 if result:
                     goals.append(result)
     json.dump({"problems": [str(problem) for problem in checked.problems], "theorems": theorems, "goals": goals}, out)
@@ -1332,8 +1482,13 @@ def check_certificate(python: str, proofs: Path, folder: Path, theorem: str, ope
     """totum.certificates.check on proofs.json, in a process of its own, as the judge runs it.
     Returns what it found, or None and why it could not run."""
     result, output = folder / "checked.json", folder / "check.log"
-    script = (f"GOAL_MARKER = {GOAL_MARKER!r}\n" + inspect.getsource(canonical_goal) + "\n"
-              + inspect.getsource(canonical_goals) + CHECK_CERTIFICATE)
+    constants = {"GOAL_MARKER": GOAL_MARKER, "CERTIFICATE_PARTS": CERTIFICATE_PARTS, "RENUMBERED_PARTS": RENUMBERED_PARTS,
+                 "PRINTED_RULES": PRINTED_RULES, "PRINTED_ATOMS": PRINTED_ATOMS, "PRINTED_NAME": PRINTED_NAME,
+                 "WAY_NAME": WAY_NAME}
+    script = ("".join(f"{name} = {value!r}\n" for name, value in constants.items())
+              + "\n".join(inspect.getsource(one) for one in (certificate_part, says_new_words, at_defaults, renumbered_goal,
+                                                             printed_goal, canonical_goal, canonical_goals))
+              + CHECK_CERTIFICATE)
     code, cpu, _ = run_limited([python, "-I", "-c", script, str(proofs), str(result), "yes" if open_goal else "", theorem], cwd=folder,
                                output=output, wall_seconds=CERTIFICATE_WALL_SECONDS)
     if code is None or (cpu is not None and cpu > CERTIFICATE_CPU_SECONDS):

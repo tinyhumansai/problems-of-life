@@ -60,6 +60,12 @@ def totum_python() -> str | None:
     return None
 
 
+def newer_totum(python: str | None) -> bool:
+    """Whether that totum is a release after 0.11.0, whose certificate checker reads numbers the same for all."""
+    check = "from totum.certificates.statement_reader import _FIELDS; assert 'same_for_all' in _FIELDS"
+    return bool(python) and subprocess.run([python, "-c", check], capture_output=True).returncode == 0
+
+
 def closed_port() -> int:
     """A local port that nothing listens on."""
     with socket.socket() as probe:
@@ -1717,6 +1723,101 @@ class CommandLineTest(PolCase):
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                 imported.add(node.module.split(".")[0])
         self.assertEqual(imported - set(names) - {"__future__"}, set())
+
+
+class PrintedGoalTest(unittest.TestCase):
+    """printed_goal: a statement that only a totum after 0.11.0 can say, in the words its checker prints."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.totum = totum_python()
+
+    def setUp(self) -> None:
+        if not newer_totum(self.totum):
+            self.skipTest("no Python with a totum after 0.11.0 found")
+
+    def render(self, program: str, theorem: str, change: str = "", words: bool = True) -> str | None:
+        """canonical_goal of the theorem's statement, as the judges render it (with the checker's words, unless not
+        `words`), after `change` (Python that edits `raw`) has run on it."""
+        folder = Path(tempfile.mkdtemp(prefix="pol-printed-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "goal.totum.py").write_text(program, encoding="utf-8")
+        run = subprocess.run([self.totum, "-m", "totum", "--proofs", "p.json", "goal.totum.py"], cwd=folder,
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        script = (f"import json, sys\nsys.path.insert(0, {str(HERE)!r})\nimport pol\nfrom totum import certificates\n"
+                  "data = json.load(open('p.json'))\nchecked = certificates.check(data)\n"
+                  f"entry = next(e for e in data['theorems'] if e['name'] == {theorem!r})\n"
+                  f"shown = next(s for n, s, *_ in [*checked.theorems, *checked.resting] if n == {theorem!r})\n"
+                  "raw = data['statements'][entry['shows'][0]]\n" + change + "\n"
+                  f"print(json.dumps(pol.canonical_goal(certificates, {theorem!r}, raw, shown[0] if {words!r} else None)))\n")
+        run = subprocess.run([self.totum, "-I", "-c", script], cwd=folder, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    GOES = """from totum import *
+x, w, a, N = unknown("x"), unknown("w"), unknown("a"), unknown("N")
+away = ending("it goes past every mark", says(once=[x > N], always=[x > N], for_each=[N]))
+@theorem
+def goal():
+    with stated("it goes away"):
+        return goes([(x, w)], [x == a], [away], example=[x == 0, w == 1, a == 0])
+@theorem
+def square():
+    with given(w > 0):
+        return show(w**2 > 0)
+"""
+
+    def test_a_stated_goal_is_printed_in_the_checkers_words(self) -> None:
+        text = self.render(self.GOES, "goal")
+        self.assertEqual(text, self.render(self.GOES, "goal", words=False))
+        self.assertTrue(text.startswith("goal\n  x changes at the rate w\n"), text)
+        self.assertIn("the way 'it goes past every mark' says that all of this is so", text)
+        self.assertTrue(text.endswith(pol.GOAL_MARKER))
+
+    def test_without_the_checkers_words_only_an_open_statement_is_printed(self) -> None:
+        self.assertIsNone(self.render(self.GOES, "goal", change="del raw['open']", words=False))
+
+    def test_what_cannot_print_faithfully_is_refused(self) -> None:
+        for name in ("pi", "two words"):
+            with self.subTest(name=name):
+                self.assertIsNone(self.render(self.GOES.replace('unknown("a")', f'unknown("{name}")'), "goal"))
+        below = self.GOES.replace('unknown("a")', 'unknown("a", below=5)')
+        self.assertIsNone(self.render(below, "goal"))
+
+    def test_a_question_is_printed_without_its_answer(self) -> None:
+        program = """from totum import *
+x = unknown("x")
+@theorem
+def goal():
+    with given(x >= 1):
+        return whether(x**3 - 3 * x + 1 >= 0, no=[(x, 1)])
+"""
+        text = self.render(program, "goal")
+        self.assertIn("the question, whether in every case", text)
+        self.assertNotIn("answer:", text)
+
+
+
+class CanonicalBelowTest(unittest.TestCase):
+    """A bound below prints as if it were "above 0", so a goal with one could match a proof of another claim."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.totum = totum_python()
+
+    setUp = CanonicalJoinedTest.setUp
+    prove = CanonicalJoinedTest.prove
+    render = CanonicalJoinedTest.render
+
+    def test_a_bound_below_is_refused(self) -> None:
+        program = """from totum import *
+x = unknown("x", below=5)
+@theorem
+def goal():
+    return show(5 - x > 0)
+"""
+        self.assertIsNone(self.render(self.prove(program)))
 
 
 if __name__ == "__main__":

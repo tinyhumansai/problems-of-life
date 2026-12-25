@@ -29,6 +29,10 @@ import uuid
 from pathlib import Path
 
 from totum import certificates
+from totum_modules import certificate_part
+
+# Whether the totum installed here is a release after 0.11.0, whose checker reads numbers the same for all.
+NEWER = "same_for_all" in certificate_part("_FIELDS")
 
 import batch_judge  # HERE is on sys.path when this runs as a script.
 from judge import MAX_PROOFS_BYTES, normal, render
@@ -337,12 +341,45 @@ def check_fingerprint_rules(proof: bytes, base: bytes, shifted: bytes) -> None:
         assert batch_judge.closure(made("1"), made("1")["theorems"][0]) == [0, 1], f"a {step[0]} step is not followed"
         one, two = made("1"), made("2")
         assert batch_judge.fingerprint(one, one["theorems"][0]) != batch_judge.fingerprint(two, two["theorems"][0])
-    steps = getattr(certificates, "_STEPS", None)
+    steps = certificate_part("_STEPS")
     assert steps is not None, "totum no longer lists its steps in _STEPS: check batch_judge.NAMING_STEPS by hand"
     unknown = set(steps) - batch_judge.KNOWN_STEPS
     assert not unknown, (f"totum has steps that batch_judge.py does not know: {sorted(unknown)}. If one names a "
                          "statement, add it to NAMING_STEPS; then add them all to KNOWN_STEPS.")
     print("ok  the fingerprint covers the statements a theorem uses, and nothing else in the file")
+
+    # The other ways a statement names another, after 0.11.0 (totum's certificates/work.py lists them): the steps
+    # ends and at_end, the sides of a split of goes, and a statement's own of (refutes) and back (comes_back).
+    claim = [">", [["1", []]]]
+    namers = {
+        "ends": {"rule": "numbers", "always": [claim], "proofs": [{"steps": [["ends", 0, 0, 1, [], [], 2, [], [], [], []]]}]},
+        "at_end": {"rule": "numbers", "always": [claim], "proofs": [{"steps": [["at_end", 0, 0, 1, [], []]]}]},
+        "sides": {"rule": "goes", "proofs": {"sides": [1, 2]}},
+        "of": {"rule": "refutes", "of": 1, "witness": []},
+        "back": {"rule": "comes_back", "back": 2},
+    }
+    for word, statement in namers.items():
+        made = {"theorems": [{"name": "t", "file": "f", "shows": [3]}],
+                "statements": [{"rule": "numbers", "always": [claim]}] * 3 + [statement]}
+        expected = {"ends": [1, 2, 3], "at_end": [1, 3], "sides": [1, 2, 3], "of": [1, 3], "back": [2, 3]}[word]
+        assert batch_judge.closure(made, made["theorems"][0]) == expected, f"{word} is not followed"
+        moved = batch_judge.renumbered(statement, {1: 0, 2: 1}, outer=True)
+        assert batch_judge.built_on(moved, 3) == {0, 1} & {n - 1 for n in batch_judge.built_on(statement, 3)}, word
+    print("ok  the fingerprint follows every way that a statement names another")
+
+    # What a statement concludes, for the rules after 0.11.0.
+    says = {"says": [{"each": [], "goal": [], "always": [claim]}]}
+    assert batch_judge.concludes({"rule": "goes", "ways": [says]})
+    assert not batch_judge.concludes({"rule": "goes", "ways": [{"says": [{"each": [], "goal": [], "always": []}]}]})
+    assert batch_judge.concludes({"rule": "same_for_all", "inner": {"rule": "numbers", "always": [claim]}})
+    assert not batch_judge.concludes({"rule": "same_for_all", "inner": {"rule": "numbers", "always": []}})
+    assert batch_judge.concludes({"rule": "whether", "always": [claim]})
+    assert batch_judge.concludes({"rule": "whether", "asked": {"rule": "goes", "ways": [says]}})
+    assert batch_judge.concludes({"rule": "joined", "moments": [{"goal": [claim]}, {"up_to": [claim]}]})
+    assert not batch_judge.concludes({"rule": "joined", "moments": [{"goal": []}]})
+    assert batch_judge.other_names({"atoms": [{"jet": {"name": "F"}}], "follows": [{"name": "orbit"}],
+                                    "let": [["r", []]]}) == ["F", "orbit", "r"]
+    print("ok  a statement of the rules after 0.11.0 concludes something only where it says something")
 
 
 def check_trust_rules() -> None:
@@ -523,7 +560,10 @@ def run_checks(tmp: Path, base: str) -> None:
     assert tail == long_log.decode()[-3_000:] and marker not in tail, "logTail is not the last 3000 characters"
     tail = expect(by_name, "out of memory", "not_proved", "ran out of memory")["logTail"]
     assert tail == "😀" * 1_500, "logTail must be cut to 3000 UTF-16 code units, as the API counts"
-    expect(by_name, "slow to check", "not_proved", "went over its limits")
+    # After 0.11.0 the certificate checker reads a number only as digits, and refuses 1e99999999 at once (totum's
+    # ADR 127), so this answer does not reach the limits there.
+    expect(by_name, "slow to check", "not_proved",
+           "at most 4,300 digits" if NEWER else "went over its limits")
     assert seconds < 90, f"the batch took {seconds:.0f} s: the slow answer was not stopped in time"
     print(f"ok  the slow answer was stopped, and the batch of {len(batch.answers)} took {seconds:.0f} s")
     assert expect(by_name, "storage fails once", "proved", "exactly")["certFingerprint"] == first
@@ -560,13 +600,17 @@ def run_checks(tmp: Path, base: str) -> None:
     assert lines[0] == f"Judging {len(batch.answers)} answers with totum {INSTALLED[:12]}.", lines[0]
     print("ok  the judge prints only counts and one short line per answer")
 
-    # A child that takes too long on the wall clock is stopped too.
-    slow_file = tmp / "slow.json"
-    slow_file.write_bytes(edited(proof["proofs"], slow))
-    batch_judge.CHECK_WALL_SECONDS, started = 2, time.monotonic()
-    assert batch_judge.check_isolated(slow_file, THEOREM) is None, "a child over the wall clock was not stopped"
-    assert time.monotonic() - started < 10
-    print("ok  a check over the wall clock is stopped")
+    # A child that takes too long on the wall clock is stopped too. After 0.11.0 the checker refuses the slow
+    # number at once (ADR 127) and bounds every check's work (ADR 129), so no file here is slow to check there.
+    if not NEWER:
+        slow_file = tmp / "slow.json"
+        slow_file.write_bytes(edited(proof["proofs"], slow))
+        batch_judge.CHECK_WALL_SECONDS, started = 2, time.monotonic()
+        assert batch_judge.check_isolated(slow_file, THEOREM) is None, "a child over the wall clock was not stopped"
+        assert time.monotonic() - started < 10
+        print("ok  a check over the wall clock is stopped")
+    else:
+        print("skip a check over the wall clock: this totum checks every file quickly, so none is slow")
 
     run, verdicts = judge(tmp, inputs([]))
     assert run.returncode == 0 and verdicts == {"verdicts": []}, f"an empty batch: {run.returncode} {verdicts}"
