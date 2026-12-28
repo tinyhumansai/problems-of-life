@@ -398,6 +398,18 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .board-arrived { animation: none; box-shadow: 0 0 0 2px var(--proved); }
 }
+/* A card travelling to another column draws over the cards it passes. */
+.board-card[data-travelling] { z-index: 10; }
+/* A card leaving the board: it fades and folds (use-card-motion, BoardCard); nothing in it can be used. */
+.board-leaving { overflow: hidden; pointer-events: none; }
+/* A column's count that just changed lights up for a moment. */
+@keyframes board-tick {
+  from { color: var(--proved); box-shadow: 0 0 0 2px var(--proved); }
+}
+.board-tick { animation: board-tick 1.2s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .board-tick { animation: none; }
+}
 .board-scroller {
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;

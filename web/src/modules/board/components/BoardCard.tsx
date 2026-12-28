@@ -1,9 +1,11 @@
+import { useLayoutEffect, useRef } from "react";
 import { ArrowRight, FileText, Hourglass, Lightbulb, PenLine, Send, Target } from "lucide-react";
 import { Link } from "react-router";
 import { formatCents } from "@/shared/api";
 import { Avatar, AvatarFallback, AvatarImage, Badge, Button, StatusBadge } from "@/shared/design-system";
 import { type Locale, localePath } from "@/shared/i18n";
 import { since, shortId } from "../lib/board";
+import { leaveMs } from "../lib/motion";
 import type { BoardCardData, BoardCopy, ColumnKey, StageCopy, TopicCopy } from "../types";
 
 const kindIcons = { proposal: Lightbulb, formalization: PenLine, problem: Target, answer: Send } as const;
@@ -19,10 +21,26 @@ interface BoardCardProps {
   /** Arrived since the last update: outlined for a moment, and a "New" badge under reduced motion. */
   arrived: boolean;
   reduced: boolean;
+  /** It left the board in the last update: drawn a moment longer while it fades and folds away. */
+  leaving?: boolean;
 }
 
 /** One card: what it is, its title, where it belongs, and who or what moved it last. */
-export function BoardCard({ card, column, copy, stages, topics, locale, now, arrived, reduced }: BoardCardProps) {
+export function BoardCard({ card, column, copy, stages, topics, locale, now, arrived, reduced, leaving = false }: BoardCardProps) {
+  const self = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    const element = self.current;
+    if (!leaving || !element || typeof element.animate !== "function") return;
+    // The column's gap-3 (0.75rem) after the card folds away with it, so the cards below close up smoothly.
+    const fade = element.animate(
+      [
+        { opacity: 1, height: `${element.offsetHeight}px` },
+        { opacity: 0, height: "0px", paddingTop: "0px", paddingBottom: "0px", borderWidth: "0px", marginBottom: "-0.75rem" },
+      ],
+      { duration: leaveMs, easing: "ease-in", fill: "forwards" },
+    );
+    return () => fade.cancel();
+  }, [leaving]);
   const Icon = kindIcons[card.kind as keyof typeof kindIcons] ?? FileText;
   const kind = copy.kinds[card.kind as keyof typeof copy.kinds] ?? card.kind;
   const path = card.link ? localePath(locale, card.link) : null;
@@ -36,9 +54,13 @@ export function BoardCard({ card, column, copy, stages, topics, locale, now, arr
 
   return (
     <li
+      ref={self}
       data-card={card.key}
+      data-leaving={leaving || undefined}
+      aria-hidden={leaving || undefined}
+      inert={leaving || undefined}
       data-arrived={arrived || undefined}
-      className={`board-card group relative flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 transition-colors hover:border-muted-foreground/40 ${arrived ? "board-arrived" : ""}`}
+      className={`board-card group relative flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 transition-colors hover:border-muted-foreground/40 ${arrived ? "board-arrived" : ""} ${leaving ? "board-leaving" : ""}`}
     >
       <div className="flex items-center gap-2">
         <Badge variant="outline" className="gap-1 border-line text-muted-foreground">

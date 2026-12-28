@@ -66,7 +66,7 @@ const show = async (data: BoardQuery = everything()) => {
 };
 
 const heads = (c: Element) => [...c.querySelectorAll("section[data-column] h2")].map((h) => h.textContent);
-const cardsIn = (c: Element, key: string) => [...c.querySelectorAll(`section[data-column="${key}"] li[data-card]`)].map((li) => li.getAttribute("data-card"));
+const cardsIn = (c: Element, key: string) => [...c.querySelectorAll(`section[data-column="${key}"] li[data-card]:not([data-leaving])`)].map((li) => li.getAttribute("data-card"));
 /** A new answer to the same question, as the 10 s poll would bring. */
 const poll = async (data: BoardQuery) => {
   await act(async () => graphql.prime(BoardDocument, { limit: boardLimit }, data));

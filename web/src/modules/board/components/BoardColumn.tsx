@@ -1,5 +1,6 @@
 import { type Locale } from "@/shared/i18n";
 import { arrivalId } from "../lib/board";
+import { type LeavingCard, withLeaving } from "../lib/motion";
 import type { BoardCardData, BoardColumnData, BoardCopy, ColumnKey, StageCopy, TopicCopy } from "../types";
 import { BoardCard } from "./BoardCard";
 
@@ -18,6 +19,8 @@ interface BoardColumnProps {
   column: BoardColumnData & { key: ColumnKey };
   /** The cards to draw: the column's own, or the ones the search left. */
   cards: readonly BoardCardData[];
+  /** Cards that just left the board from this column: drawn a moment longer, fading. */
+  leaving?: readonly LeavingCard[];
   filtered: boolean;
   /** How the count moved since the last update, or undefined. */
   delta: number | undefined;
@@ -31,10 +34,11 @@ interface BoardColumnProps {
 }
 
 /** One stage: its name, how many are in it and how that moved, then its newest cards. */
-export function BoardColumn({ column, cards, filtered, delta, arrived, copy, stages, topics, locale, now, reduced }: BoardColumnProps) {
+export function BoardColumn({ column, cards, leaving = [], filtered, delta, arrived, copy, stages, topics, locale, now, reduced }: BoardColumnProps) {
   const number = new Intl.NumberFormat(locale);
   const count = column.countAtLeast ? copy.atLeast.replace("{count}", number.format(column.count)) : number.format(column.count);
   const headingId = `board-column-${column.key}`;
+  const rows = withLeaving(cards, leaving);
   return (
     <section
       aria-labelledby={headingId}
@@ -51,21 +55,22 @@ export function BoardColumn({ column, cards, filtered, delta, arrived, copy, sta
               <span className="sr-only">{copy.delta.label.replace("{count}", (delta > 0 ? "+" : "−") + number.format(Math.abs(delta)))}</span>
             </span>
           ) : null}
-          <span data-count className="ms-auto rounded-md bg-paper px-2 py-0.5 font-mono text-xs text-ink tabular-nums" title={copy.count.replace("{count}", count)}>
+          <span key={column.count} data-count className={`${delta ? "board-tick " : ""}ms-auto rounded-md bg-paper px-2 py-0.5 font-mono text-xs text-ink tabular-nums`} title={copy.count.replace("{count}", count)}>
             {count}
           </span>
         </div>
         <p className="mt-1 text-xs leading-snug text-muted-foreground">{copy.about[column.key]}</p>
       </header>
-      {cards.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="mt-3 rounded-lg border border-dashed border-line px-3 py-6 text-center text-sm text-muted-foreground">
           {filtered ? copy.emptyFiltered : copy.empty}
         </p>
       ) : (
         <ol className="mt-3 flex flex-col gap-3">
-          {cards.map((card) => (
+          {rows.map(({ card, leaving: gone }) => (
             <BoardCard
               key={card.key}
+              leaving={gone}
               card={card}
               column={column.key}
               copy={copy}
@@ -73,7 +78,7 @@ export function BoardColumn({ column, cards, filtered, delta, arrived, copy, sta
               topics={topics}
               locale={locale}
               now={now}
-              arrived={arrived.has(arrivalId(column.key, card))}
+              arrived={!gone && arrived.has(arrivalId(column.key, card))}
               reduced={reduced}
             />
           ))}

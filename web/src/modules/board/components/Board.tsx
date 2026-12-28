@@ -7,9 +7,11 @@ import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { useArrivals, useNow, useReducedMotion } from "@/shared/time";
 import { Fetched } from "@/modules/problems";
 import { arrivalId, arrivalMs, boardLimit, boardPollMs, countsOf, deltasOf, knownColumns, matches, pace, since } from "../lib/board";
+import { type LeavingCard, leaveMs, leavingOf } from "../lib/motion";
 import type { BoardCopy, BoardData, StageCopy, TopicCopy } from "../types";
 import { BoardColumn } from "./BoardColumn";
 import { BoardOverview } from "./BoardOverview";
+import { useCardMotion } from "./use-card-motion";
 
 const variables = { limit: boardLimit } as const;
 
@@ -26,7 +28,8 @@ type View = "live" | "overview";
 /**
  * The live board: every problem, proposal and answer in the column of its stage now. It asks again every
  * 10 s while the tab is in view; Pause holds what is on screen. A card that arrived since the last answer
- * is outlined for a moment, and each column says how its count moved.
+ * is outlined for a moment, and each column says how its count moved. Cards move: one whose stage changed
+ * travels to its new column, the others make room, and one that left the board fades away.
  */
 export function Board({ copy, stages, topics, load, locale }: BoardProps) {
   const [paused, setPaused] = useState(false);
@@ -39,17 +42,25 @@ export function Board({ copy, stages, topics, load, locale }: BoardProps) {
   // What is on screen follows the newest answer, unless paused; the counts before it give each column's change.
   const [shown, setShown] = useState<BoardData | null>(null);
   const [before, setBefore] = useState<Record<string, number> | null>(null);
+  // Cards that left the board in the last update, drawn a moment longer so they fade instead of vanishing.
+  const [leaving, setLeaving] = useState<readonly LeavingCard[]>([]);
+  const reduced = useReducedMotion();
   if (incoming && incoming !== shown && (!paused || shown === null)) {
     setBefore(shown ? countsOf(shown) : null);
+    setLeaving(shown && !reduced ? leavingOf(shown, incoming) : []);
     setShown(incoming);
   }
+  useEffect(() => {
+    if (!leaving.length) return;
+    const timer = setTimeout(() => setLeaving([]), leaveMs + 50);
+    return () => clearTimeout(timer);
+  }, [leaving]);
 
   const columns = useMemo(() => (shown ? knownColumns(shown) : []), [shown]);
   const deltas = useMemo(() => (shown ? deltasOf(before, shown) : {}), [before, shown]);
   const ids = useMemo(() => (shown ? columns.flatMap((column) => column.items.map((card) => arrivalId(column.key, card))) : null), [shown, columns]);
   const arrived = useArrivals(ids, arrivalMs);
   const now = useNow(1_000);
-  const reduced = useReducedMotion();
 
   const [search, setSearch] = useState("");
   const [view, setView] = useState<View>("live");
@@ -68,6 +79,7 @@ export function Board({ copy, stages, topics, load, locale }: BoardProps) {
   }, []);
 
   const scroller = useRef<HTMLDivElement>(null);
+  useCardMotion(scroller, shown, reduced);
   const scroll = (direction: 1 | -1) => {
     const element = scroller.current;
     if (!element) return;
@@ -143,12 +155,13 @@ export function Board({ copy, stages, topics, load, locale }: BoardProps) {
                 {filtered && columns.every((column) => !column.items.some((card) => matches(card, search))) && (
                   <p role="status" className="mb-4 text-sm text-muted-foreground">{copy.search.none.replace("{query}", search.trim())}</p>
                 )}
-                <div ref={scroller} className="board-scroller -mx-5 flex snap-x snap-mandatory scroll-px-5 gap-4 overflow-x-auto px-5 pb-6 sm:-mx-8 sm:scroll-px-8 sm:px-8">
+                <div ref={scroller} className="board-scroller relative -mx-5 flex snap-x snap-mandatory scroll-px-5 gap-4 overflow-x-auto px-5 pb-6 sm:-mx-8 sm:scroll-px-8 sm:px-8">
                   {columns.map((column) => (
                     <BoardColumn
                       key={column.key}
                       column={column}
                       cards={filtered ? column.items.filter((card) => matches(card, search)) : column.items}
+                      leaving={leaving.filter((gone) => gone.column === column.key && (!filtered || matches(gone.card, search)))}
                       filtered={filtered}
                       delta={deltas[column.key]}
                       arrived={arrived}
