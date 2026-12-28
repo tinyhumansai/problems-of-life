@@ -22,3 +22,12 @@
   - The API PR (`GET /api/board`, GraphQL `board`). The site must not deploy before the API serves it,
     because a persisted query naming an unknown field fails.
   - Then one look at the real data.
+
+## 2026-12-28: end to end
+
+Ran the API from pol-golang-backend#100 (dev Mongo, `cmd/devseed-board -every 15s`, persisted queries only
+with this branch's build manifest) and this site on Vite, in headless Chromium: 10 of 10 GraphQL requests
+200, no console errors, the board changed after a poll, Pause froze it. Found: the API reads the manifest
+from the site build inside its submodule, so #100 points its submodule at this branch (4fcbef4) and must be
+re-pointed at main and deployed before this site deploys. Rejected proposals are private, so the API never
+sends that column.
