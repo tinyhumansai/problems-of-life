@@ -41,7 +41,7 @@ export type BoardQueryVariables = Exact<{
 }>;
 
 
-export type BoardQuery = { board: { generatedAt: string, changesLastHour: number, lastChangeAt: string | null, columns: Array<{ key: string, count: number, countAtLeast: boolean, enteredLastDay: number, medianAgeSeconds: number | null, oldestAgeSeconds: number | null, items: Array<{ key: string, kind: string, id: string, title: string, link: string | null, stage: string | null, at: string, topic: string | null, bountyCents: number | null, firstProof: boolean, provedByPieces: boolean, byPipeline: boolean, actor: { handle: string, avatarUrl: string | null } | null, pieceOf: { id: string, title: string } | null, pieces: { proved: number, total: number } | null }> }> } | null };
+export type BoardQuery = { board: { generatedAt: string, changesLastHour: number, lastChangeAt: string | null, columns: Array<{ key: string, count: number, countAtLeast: boolean, enteredLastDay: number, medianAgeSeconds: number | null, oldestAgeSeconds: number | null, items: Array<{ key: string, kind: string, id: string, title: string, link: string | null, stage: string | null, at: string, topic: string | null, bountyCents: number | null, firstProof: boolean, provedByPieces: boolean, byPipeline: boolean, actor: { handle: string, avatarUrl: string | null } | null, pieceOf: { id: string, title: string } | null, pieces: { proved: number, total: number } | null }> }> } };
 
 export type BountyQueryVariables = Exact<{
   problemId: string;
