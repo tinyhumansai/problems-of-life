@@ -419,6 +419,9 @@ def check_trust_rules() -> None:
     assert "control character" in why([{"name": "x"}], lines=("so: x\t> 0",))
     assert "concludes nothing" in why([{"name": "x"}], always=())
     assert why([{"name": "x"}], always=(), goal=([">", []],)) is None, "a goal is a conclusion"
+    # The judges compare a text only whole: the longest goal that the check pins has to fit.
+    import formalize
+    assert batch_judge.MAX_TEXT_CHARS >= formalize.MAX_STATEMENT_BYTES, "a goal the check pins could never be matched"
     print("ok  trust: plain names, also of whole unknowns, one name for each, no control characters, a conclusion")
 
 

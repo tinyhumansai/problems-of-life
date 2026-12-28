@@ -143,8 +143,8 @@ MAX_GOALS = 8
 # The program, which the API, `pol` and the site form cap at 16 KiB (internal/proposals/formalizations.go).
 MAX_PROGRAM_BYTES = 16 << 10
 #
-# The rendered goal, which the API stores up to 24 KiB (internal/proposals/formalizations.go).
-MAX_STATEMENT_BYTES = 24 << 10
+# The rendered goal, which the API stores up to 64 KiB (internal/proposals/formalizations.go).
+MAX_STATEMENT_BYTES = 64 << 10
 #
 # The wall clock of a check, which runs in its own container with 768 MB (internal/worker/kube_formalize.go).
 CHECK_SECONDS = 15

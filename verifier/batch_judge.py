@@ -68,7 +68,10 @@ MAX_WALL_MS = 86_400_000
 MAX_PROBLEMS = 5
 MAX_PROBLEM_CHARS = 300
 MAX_FOUND = 10
-MAX_TEXT_CHARS = 50_000
+# A text is compared only whole, so this is at least the longest pinned statement: the API's catalog keeps up to
+# 100,000 characters (pol-golang-backend internal/catalog/admin.go), and a checked goal up to 64 KiB
+# (formalize.MAX_STATEMENT_BYTES).
+MAX_TEXT_CHARS = 100_000
 # A name that certificates.py prints as it is must be plain, so that it cannot pass for statement text.
 PLAIN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?: [A-Za-z0-9_]+)*")
 # What totum puts after the name of an unknown, a whole unknown or a field that has the name of an earlier one ("z #2",

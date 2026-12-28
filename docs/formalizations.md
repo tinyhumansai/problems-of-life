@@ -71,7 +71,7 @@ goal is its size and its time:
 
 - the program is at most 16 KiB;
 
-- its rendered goal is at most 24 KiB;
+- its rendered goal is at most 64 KiB;
 
 - each check runs in its own container with 15 seconds and 768 MB.
 
