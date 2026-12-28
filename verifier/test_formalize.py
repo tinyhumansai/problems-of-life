@@ -118,8 +118,8 @@ def escapes():
         self.assertIn("orbits.escape_speed", check(program, "astronomy")["constructs"])
 
     def test_a_goal_is_bounded_by_its_size_not_its_syntax_nodes(self):
-        # team#91: no cap on syntax nodes (it was 600, then 1,200). The program is capped at 16 KiB, as the
-        # API, pol and the site form cap it, and the rendered goal at 24 KiB.
+        # team#91: no cap on syntax nodes (it was 600, then 1,200). The program is capped (MAX_PROGRAM_BYTES), as the
+        # API, pol and the site form cap it, and so is the rendered goal (MAX_STATEMENT_BYTES).
         def program(count):
             names = [f"u{i}" for i in range(count)]
             return "\n".join(["from totum import *", *(f'{v} = unknown("{v}")' for v in names), "@theorem",
@@ -127,9 +127,9 @@ def escapes():
         large = program(150)
         self.assertGreater(sum(1 for _ in ast.walk(ast.parse(large))), 2_000)
         self.assertIn("u149**2", check(large, "physics")["statement"])
-        too_big = program(700)
-        self.assertGreater(len(too_big.encode()), 16 << 10)
-        with self.assertRaisesRegex(Invalid, "keep it to 16 KiB"):
+        too_big = program(700 * formalize.MAX_PROGRAM_BYTES // (16 << 10))
+        self.assertGreater(len(too_big.encode()), formalize.MAX_PROGRAM_BYTES)
+        with self.assertRaisesRegex(Invalid, f"keep it to {formalize.MAX_PROGRAM_BYTES // 1024} KiB"):
             check(too_big, "physics")
 
     def test_astronomy_check_does_not_read_a_motion_example(self):
@@ -1663,22 +1663,24 @@ class TheSiteReadsTheSameCode(unittest.TestCase):
 
 
 class StarterSize(unittest.TestCase):
-    """The site takes a checked starter of at most 32 KiB (checkedResultOK); a longer one is never stored."""
+    """The site takes a checked starter of at most twice the program's cap (checkedResultOK); a longer one is never
+    stored."""
 
     def test_a_program_at_the_size_limit_is_accepted(self):
         program = 'from totum import *\nx = unknown("x")\n@theorem\ndef g():\n    return show(x * x >= 0)\n'
-        program += "# " + "c" * ((16 << 10) - len(program) - 3) + "\n"
+        program += "# " + "c" * (formalize.MAX_PROGRAM_BYTES - len(program) - 3) + "\n"
         starter = check(program, "physics")["starter"]
-        self.assertGreater(len(starter.encode()), 16 << 10)
-        self.assertLessEqual(len(starter.encode()), 32 << 10)
+        self.assertGreater(len(starter.encode()), formalize.MAX_PROGRAM_BYTES)
+        self.assertLessEqual(len(starter.encode()), formalize.MAX_STARTER_BYTES)
 
     def test_refuses_a_starter_the_site_would_not_take(self):
         # Every statement on the line of a deeply indented with gets that indentation when it is moved down.
         body = "; ".join(f"a{n} = x" for n in range(40))
         total = " + ".join(f"a{n}" for n in range(40))
-        program = ('from totum import *\nx = unknown("x")\n@theorem\ndef g():\n' + " " * 2000
+        indent = " " * (2000 * formalize.MAX_PROGRAM_BYTES // (16 << 10))
+        program = ('from totum import *\nx = unknown("x")\n@theorem\ndef g():\n' + indent
                    + f"with given(x > 0): {body}; return show({total} > 0)\n")
-        with self.assertRaisesRegex(Invalid, "over 32 KiB: .*indent"):
+        with self.assertRaisesRegex(Invalid, f"over {formalize.MAX_STARTER_BYTES // 1024} KiB: .*indent"):
             check(program, "physics")
 
 
@@ -2054,11 +2056,12 @@ class CalledLaws(unittest.TestCase):
             self.assertEqual(library._checked, {})
 
     def test_a_goal_on_a_slow_program_fits_the_time_limit(self):
-        # Whole, kinetics takes minutes, and the site gives a check 15 s. In a process of its own, as there.
+        # Whole, kinetics takes minutes, and the site gives a check CHECK_SECONDS. In a process of its own, as there.
         with tempfile.TemporaryDirectory() as folder:
             job = Path(folder, "job.json")
             job.write_text(json.dumps({"lease": "l", "program": self.RATE, "topic": "chemistry"}), encoding="utf-8")
-            done = subprocess.run([sys.executable, str(Path(formalize.__file__)), str(job), "-"], capture_output=True, text=True, timeout=15)
+            done = subprocess.run([sys.executable, str(Path(formalize.__file__)), str(job), "-"], capture_output=True, text=True,
+                                  timeout=formalize.CHECK_SECONDS)
         self.assertEqual(json.loads(done.stdout)["library"], ["kinetics.rate"], done.stdout + done.stderr)
 
 

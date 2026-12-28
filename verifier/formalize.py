@@ -138,12 +138,16 @@ LIBRARY = {
 # Goals that one open program may state, joined with `and`.
 MAX_GOALS = 8
 # What bounds an open goal (team#91): not a count of syntax nodes, so a large problem can be stated in
-# full, but the size of the program, which the API, `pol` and the site form already cap at 16 KiB, and
-# the size of the rendered goal, which the API stores up to 24 KiB (pol-golang-backend
-# internal/proposals/formalizations.go: raise both together). Each check also runs in its own
-# container with 15 s and 768 MB (pol-golang-backend internal/worker/kube_formalize.go).
+# full, but its size and its time. Each limit is the API's too (pol-golang-backend): raise both together.
+#
+# The program, which the API, `pol` and the site form cap at 16 KiB (internal/proposals/formalizations.go).
 MAX_PROGRAM_BYTES = 16 << 10
+#
+# The rendered goal, which the API stores up to 24 KiB (internal/proposals/formalizations.go).
 MAX_STATEMENT_BYTES = 24 << 10
+#
+# The wall clock of a check, which runs in its own container with 768 MB (internal/worker/kube_formalize.go).
+CHECK_SECONDS = 15
 # The longest starter the site stores (checkedResultOK in pol-golang-backend internal/proposals/formalizations.go).
 MAX_STARTER_BYTES = 2 * MAX_PROGRAM_BYTES
 # What people cannot see in a file: control characters other than newline and tab, format characters (zero width,
@@ -1619,8 +1623,9 @@ def unreadable(error):
 # again by the certificate checker, and the stated statement is pinned as the judges render a proof of it
 # (goal_statement.render_goal). The program is published as it is: a solver replaces the stated block by a proof.
 
-# What the check may spend on totum's run: its container stops it at 15 s (pol-golang-backend kube_formalize.go).
-STATED_SECONDS = 12
+# What the check may spend on totum's run: four fifths of the container's wall (CHECK_SECONDS), leaving the rest for the
+# second check of the proof file and the render.
+STATED_SECONDS = CHECK_SECONDS * 4 // 5
 # Whether the totum installed here states and prints the words of the releases after 0.11.0. An older judge could
 # not check an answer to such a goal, so it is refused there, as a tells goal is (TELLS).
 STATED_GOALS = "same_for_all" in certificate_part("_FIELDS")
