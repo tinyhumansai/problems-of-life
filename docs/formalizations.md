@@ -73,7 +73,7 @@ goal is its size and its time:
 
 - its rendered goal is at most 64 KiB;
 
-- each check runs in its own container with 15 seconds and 768 MB.
+- each check runs in its own container with 30 seconds and 768 MB.
 
 To fit that, a goal does not run the library whole. `use("kinetics")` in totum tries every formula of the program,
 and of the programs under it, against its simulation, which takes minutes. The checker runs only the statements of

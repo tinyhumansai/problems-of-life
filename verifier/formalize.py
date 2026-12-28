@@ -147,7 +147,7 @@ MAX_PROGRAM_BYTES = 32 << 10
 MAX_STATEMENT_BYTES = 64 << 10
 #
 # The wall clock of a check, which runs in its own container with 768 MB (internal/worker/kube_formalize.go).
-CHECK_SECONDS = 15
+CHECK_SECONDS = 30
 # The longest starter the site stores (checkedResultOK in pol-golang-backend internal/proposals/formalizations.go).
 MAX_STARTER_BYTES = 2 * MAX_PROGRAM_BYTES
 # What people cannot see in a file: control characters other than newline and tab, format characters (zero width,
@@ -739,7 +739,7 @@ def uses_library(node, definitions, program, functions):
 # --- The laws that a goal calls, without the rest of the library -----------------------------------------------
 #
 # `use("kinetics")` runs the whole program and every program under it: each theorem, and each formula tried again
-# against its simulation. For most of LIBRARY that takes from 14 seconds to 5 minutes, and a check has 15 seconds, so a
+# against its simulation. For most of LIBRARY that takes from 14 seconds to 5 minutes, and a check has 30 seconds, so a
 # goal on kinetics, gases or orbits could never pass. Rendering a goal proves nothing: it needs the formulas only.
 # So a goal gets the statements of the pinned library that its laws are built from, run by totum as they are written, and
 # the theorems and trials beside them are left out. The release's own tests run those, and the judges run the whole

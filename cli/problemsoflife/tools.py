@@ -594,7 +594,8 @@ def t_draft_formalization(problem_id: str, program: str, scope: str, topic: str)
             run = subprocess.run(
                 [python, "-I", "-c", FORMALIZE, str(checker), str(Path(pol.__file__).resolve().parent),
                  str(job), catalog.totum_version()],
-                cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=20,
+                # Past the site's own wall clock for a check (verifier/formalize.py CHECK_SECONDS, 30 s).
+                cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=40,
             )
             if run.returncode == 0:
                 result = json.loads(run.stdout)
