@@ -1,6 +1,6 @@
-# The live board (internal/board): every card in the column of the stage it is in now.
+# The live board (internal/board).
 
-"GET /api/board?limit=: the columns, newest card first in each."
+"GET /api/board: every proposal, formalization, problem and answer as a card in the column of its stage now."
 type Board {
   generatedAt: String!
   "Cards that entered a column in the last hour: the site says about N a minute."
@@ -11,14 +11,14 @@ type Board {
 }
 
 type BoardColumn {
-  "proposed, stating, open, checking, proved, not_proved or rejected, in that order."
+  "proposed, stating, open, checking, proved or not_proved, in that order. rejected is never sent: rejected proposals are private."
   key: String!
   count: Int!
   "The count is a floor (the read was cut short)."
   countAtLeast: Boolean!
   "How many cards entered this column in the last 24 hours."
   enteredLastDay: Int!
-  "Median and oldest age, in seconds, of what is in an in-flight column now (proposed, stating, checking); else null."
+  "Median and oldest age, in seconds, of what an in-flight column holds now (proposed, stating, checking); else null."
   medianAgeSeconds: Int
   oldestAgeSeconds: Int
   "The newest `limit` cards, newest first."
@@ -34,7 +34,7 @@ type BoardCard {
   title: String!
   "The site path the card opens, or null."
   link: String
-  "The stage inside the column, as GET /api/queue names it, or null."
+  "The stage inside the column, as GET /api/queue names it, or an answer's verdict (not_proved, error); else null."
   stage: String
   "When it entered this column (ISO, milliseconds)."
   at: String!

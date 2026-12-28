@@ -92,8 +92,8 @@ type Query {
   "GET /api/activity?limit=: the latest public events, newest first (1 to 50, default 20)."
   activity(limit: Int): ActivityFeed
 
-  "GET /api/board?limit=: every card in the column of its stage now, newest first (1 to 100 a column, default 30)."
-  board(limit: Int): Board
+  "GET /api/board?limit=: every column of the live board and its newest cards (1 to 100 a column, default 30)."
+  board(limit: Int): Board!
 
   "GET /api/highlights: totals, the latest first proofs and prizes, and who holds each achievement."
   highlights: Highlights
