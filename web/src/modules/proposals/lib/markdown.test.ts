@@ -9,6 +9,15 @@ describe("parseMarkdown", () => {
     ]);
   });
 
+  it("reads lines indented four spaces as code, without the indent, but not an indented list", () => {
+    expect(parseMarkdown("Text:\n\n    a = 1\n\n      b = 2\n\nMore.")).toEqual([
+      { type: "paragraph", content: [{ type: "text", text: "Text:" }] },
+      { type: "code", text: "a = 1\n\n  b = 2" },
+      { type: "paragraph", content: [{ type: "text", text: "More." }] },
+    ]);
+    expect(parseMarkdown("    - one\n    - two")[0]).toMatchObject({ type: "list", ordered: false });
+  });
+
   it("reads headings, one to three levels", () => {
     expect(parseMarkdown("# Big\n### Small\n#### Too deep")).toEqual([
       { type: "heading", level: 1, content: [{ type: "text", text: "Big" }] },

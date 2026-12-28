@@ -48,6 +48,10 @@ export function ActivityGrid({ days, copy, locale }: { days: { day: string; coun
           )}
         </div>
       </div>
+      {/* The image is one summary to a screen reader; each busy day's date and count is listed here. */}
+      <ul className="sr-only" aria-label={copy.title} data-activity-days>
+        {weeks.flat().filter((d) => d.count > 0).map((d) => <li key={d.day}>{titleOf(d.day, d.count)}</li>)}
+      </ul>
       <p aria-hidden className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
         {copy.less}
         {shade.map((c) => <span key={c} className={`size-3 rounded-[2px] ${c}`} />)}

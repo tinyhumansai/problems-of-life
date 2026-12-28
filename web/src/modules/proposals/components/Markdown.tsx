@@ -15,14 +15,14 @@ function inline(nodes: Inline[], open: Open): ReactNode[] {
       case "text":
         return node.text;
       case "code":
-        return <code key={i} className="rounded-sm bg-band px-1 font-mono text-[0.9em]">{node.text}</code>;
+        return <code key={i} className="rounded-sm bg-band px-1 font-mono text-[0.9em] [overflow-wrap:anywhere]">{node.text}</code>;
       case "strong":
         return <strong key={i}>{inline(node.content, open)}</strong>;
       case "em":
         return <em key={i}>{inline(node.content, open)}</em>;
       case "link":
         return (
-          <button key={i} type="button" title={node.href} onClick={() => open(node.href)} className="inline cursor-pointer text-start underline underline-offset-4 hover:text-litmus">
+          <button key={i} type="button" title={node.href} onClick={() => open(node.href)} className="inline cursor-pointer text-start [overflow-wrap:anywhere] text-litmus underline decoration-litmus/40 underline-offset-4 hover:decoration-current">
             {inline(node.content, open)}
           </button>
         );
@@ -31,28 +31,43 @@ function inline(nodes: Inline[], open: Open): ReactNode[] {
 }
 
 const headings = { 1: "h2", 2: "h3", 3: "h4" } as const;
-const headingSize = { 1: "text-xl", 2: "text-lg", 3: "text-base" } as const;
+// Headings get room above them, so each section of a long statement reads as its own part.
+const headingSize = { 1: "pt-4 text-2xl", 2: "pt-4 text-xl", 3: "pt-2 text-lg" } as const;
 
 function block(node: Block, key: number, open: Open): ReactNode {
   switch (node.type) {
     case "heading": {
       const Tag = headings[node.level];
-      return <Tag key={key} className={`font-display font-bold ${headingSize[node.level]}`}>{inline(node.content, open)}</Tag>;
+      return <Tag key={key} className={`font-display font-bold tracking-tight text-ink ${headingSize[node.level]}`}>{inline(node.content, open)}</Tag>;
     }
-    case "paragraph":
+    case "paragraph": {
+      // "**Setting.** Masses m_1 ..." or "*Sizes at the moment.* ...": a bold or italic label that opens a paragraph sits on its own line above it.
+      const [first, ...rest] = node.content;
+      const label = (first?.type === "strong" || first?.type === "em") && first.content.length === 1 && first.content[0].type === "text" ? first.content[0].text : null;
+      if (label && /[.:]$/.test(label) && label.length <= 40 && rest.length) {
+        const body = rest[0].type === "text" ? [{ ...rest[0], text: rest[0].text.trimStart() }, ...rest.slice(1)] : rest;
+        return (
+          <div key={key} data-lead>
+            <p className="font-display text-sm font-bold tracking-wide text-muted-foreground uppercase">{label.replace(/[.:]$/, "")}</p>
+            <p className="mt-1.5">{inline(body, open)}</p>
+          </div>
+        );
+      }
       return <p key={key}>{inline(node.content, open)}</p>;
+    }
     case "quote":
       return <blockquote key={key} className="border-s-4 border-line ps-4 text-muted-foreground">{inline(node.content, open)}</blockquote>;
     case "list": {
       const List = node.ordered ? "ol" : "ul";
       return (
-        <List key={key} className={`space-y-1 ps-5 ${node.ordered ? "list-decimal" : "list-disc"}`}>
+        <List key={key} className={`space-y-2 ps-5 marker:text-muted-foreground ${node.ordered ? "list-decimal" : "list-disc"}`}>
           {node.items.map((item, i) => <li key={i}>{inline(item, open)}</li>)}
         </List>
       );
     }
     case "code":
-      return <pre key={key} className="overflow-x-auto rounded-md border border-line bg-band p-4 font-mono text-sm">{node.text}</pre>;
+      // Formulas and code keep their lines and alignment; a wide one scrolls inside its box.
+      return <pre key={key} tabIndex={0} className="overflow-x-auto rounded-lg border border-line bg-band px-4 py-3.5 font-mono text-[0.8125rem] leading-7 text-ink">{node.text}</pre>;
   }
 }
 
@@ -101,7 +116,8 @@ function LinkWarning({ href, copy, onClose }: { href: string | null; copy: Dicti
 export function Markdown({ source, copy }: { source: string; copy: Dictionary["proposed"]["link"] }) {
   const [href, setHref] = useState<string | null>(null);
   return (
-    <div className="max-w-prose space-y-4">
+    // A little wider than a prose column (46rem), so a line of formulas fits beside the side panel.
+    <div className="max-w-[46rem] space-y-5 leading-7 break-words text-ink/90">
       {parseMarkdown(source).map((node, i) => block(node, i, setHref))}
       <LinkWarning href={href} copy={copy} onClose={() => setHref(null)} />
     </div>

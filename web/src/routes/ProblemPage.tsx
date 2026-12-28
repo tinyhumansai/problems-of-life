@@ -1,4 +1,4 @@
-import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
+import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { loginPath } from "@/modules/account";
 import { BountyPanel, BountyThanks } from "@/modules/bounties";
 import { isProposedId } from "@/modules/proposals";
@@ -44,7 +44,6 @@ export default function ProblemPage() {
           const problem = problemFromDetail(d);
           return (
             <>
-              {proposed && <Link className="text-sm underline underline-offset-4" to={localePath(locale, `/problems/proposed/${id}`)}>{dict.proposed.discussion}</Link>}
               <ProblemDetail
                 key={problem.id}
                 problem={problem}
@@ -55,6 +54,8 @@ export default function ProblemPage() {
                 vote={<ProblemVote id={problem.id} copy={dict.votes} loginHref={loginHref} />}
                 bounty={<BountyPanel problemId={problem.id} locale={locale} copy={dict.bounties} legal={dict.legal} loginHref={loginHref} termsHref={localePath(locale, "/terms")} />}
                 banner={params.get("bounty") === "thanks" ? <BountyThanks text={dict.bounties.thanks} /> : null}
+                listedAt={d.createdAt ?? null}
+                proposedHref={proposed ? localePath(locale, `/problems/proposed/${id}`) : null}
               />
             </>
           );

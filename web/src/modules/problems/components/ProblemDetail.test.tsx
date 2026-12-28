@@ -140,6 +140,32 @@ it("shows a reduction's source in the code viewer: the plan starred, the parent'
   unmount();
 });
 
+it("cuts a long summary to five lines, with a button that shows the rest and back", async () => {
+  vi.stubGlobal("fetch", fakeApi(withGraph({ "GET /api/catalog/site": () => json(200, catalogSite) })));
+  const long = { ...root, proves: "A step of the argument. ".repeat(30) };
+  const { container, unmount } = await render(<ProblemDetail problem={long} others={[]} dict={en} locale="en" loginHref="/login" />);
+  await settle();
+  const text = container.querySelector("#problem-summary")!;
+  const toggle = container.querySelector<HTMLButtonElement>('button[aria-controls="problem-summary"]')!;
+  expect(text.classList.contains("line-clamp-5")).toBe(true);
+  expect(toggle.textContent).toBe(en.problem.summary.more);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  await click(toggle);
+  expect(text.classList.contains("line-clamp-5")).toBe(false);
+  expect(toggle.textContent).toBe(en.problem.summary.less);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  unmount();
+});
+
+it("shows a short summary whole, with no button", async () => {
+  vi.stubGlobal("fetch", fakeApi(withGraph({ "GET /api/catalog/site": () => json(200, catalogSite) })));
+  const { container, unmount } = await render(<ProblemDetail problem={root} others={[]} dict={en} locale="en" loginHref="/login" />);
+  await settle();
+  expect(container.querySelector("#problem-summary")?.classList.contains("line-clamp-5")).toBe(false);
+  expect(container.querySelector('button[aria-controls="problem-summary"]')).toBeNull();
+  unmount();
+});
+
 describe("a parent and its pieces, with the plan check", () => {
   const reduction = (problem: Problem) => {
     vi.stubGlobal("fetch", fakeApi(withGraph({

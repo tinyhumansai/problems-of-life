@@ -139,3 +139,7 @@ Asked for on review, in this order:
   one no one may read, and the page keeps the home page's tags.
 - `/cards/community/<id>.png` goes to the API, beside `/cards/problems/<id>.png`. The API's cards now wrap
   a long title over up to three lines instead of cutting it to one.
+
+## 2026-12-24: merge the problem page layout
+
+- Merged main's proved-from-pieces status and plan checks into the new problem page layout.

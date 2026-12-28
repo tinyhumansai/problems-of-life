@@ -19,6 +19,22 @@ describe("Markdown", () => {
     expect(container.querySelector("pre")?.textContent).toBe("x");
   });
 
+  // Regression: a statement's formulas, indented four spaces, ran on as one paragraph, and each
+  // paragraph's bold opening ("**Setting.**") sat inside a wall of text (c-d79e0a98e244, 2026-12-22).
+  it("keeps indented formulas as code, and puts a paragraph's bold label on its own line", async () => {
+    const source = "**Setting.** Masses m_1, m_2 > 0, and\n\n    eps = |u|^2/2 - 1/r,    e = |u x s|\n    B = |V|^2/2 - K/R\n\nHere **eps** is the energy.";
+    const { container } = await render(<Markdown copy={en.proposed.link} source={source} />);
+    expect(container.querySelector("pre")?.textContent).toBe("eps = |u|^2/2 - 1/r,    e = |u x s|\nB = |V|^2/2 - K/R");
+    const lead = container.querySelector("[data-lead]")!;
+    expect(lead.firstElementChild?.textContent).toBe("Setting");
+    expect(lead.lastElementChild?.textContent).toBe("Masses m_1, m_2 > 0, and");
+    // Bold inside a sentence stays bold where it is.
+    expect(container.querySelectorAll("[data-lead]")).toHaveLength(1);
+    expect(container.querySelector("strong")?.textContent).toBe("eps");
+    const italic = await render(<Markdown copy={en.proposed.link} source={"*Sizes at the moment.* The definitions give"} />);
+    expect(italic.container.querySelector("[data-lead] p")?.textContent).toBe("Sizes at the moment");
+  });
+
   it("shows HTML as text and never creates its elements", async () => {
     const { container } = await render(<Markdown copy={en.proposed.link} source={'<script>alert(1)</script> <img src=x onerror="alert(2)">\n\n```\n<iframe src="https://evil.test"></iframe>\n```'} />);
     expect(container.querySelector("script, img, iframe")).toBeNull();
