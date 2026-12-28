@@ -357,11 +357,16 @@ def check_fingerprint_rules(proof: bytes, base: bytes, shifted: bytes) -> None:
         "sides": {"rule": "goes", "proofs": {"sides": [1, 2]}},
         "of": {"rule": "refutes", "of": 1, "witness": []},
         "back": {"rule": "comes_back", "back": 2},
+        # The least or greatest over a window (totum's ADR 148): `over` cites a lasts, `inside` a lasts_for.
+        "over": {"rule": "numbers", "always": [claim],
+                 "proofs": [{"steps": [["over", 0, 0, [], 2, [], [], [], [], 0, [], []]]}]},
+        "inside": {"rule": "numbers", "always": [claim], "proofs": [{"steps": [["inside", 0, 0, [], 1, [], [], [], [], 0]]}]},
     }
     for word, statement in namers.items():
         made = {"theorems": [{"name": "t", "file": "f", "shows": [3]}],
                 "statements": [{"rule": "numbers", "always": [claim]}] * 3 + [statement]}
-        expected = {"ends": [1, 2, 3], "at_end": [1, 3], "sides": [1, 2, 3], "of": [1, 3], "back": [2, 3]}[word]
+        expected = {"ends": [1, 2, 3], "at_end": [1, 3], "sides": [1, 2, 3], "of": [1, 3], "back": [2, 3],
+                    "over": [2, 3], "inside": [1, 3]}[word]
         assert batch_judge.closure(made, made["theorems"][0]) == expected, f"{word} is not followed"
         moved = batch_judge.renumbered(statement, {1: 0, 2: 1}, outer=True)
         assert batch_judge.built_on(moved, 3) == {0, 1} & {n - 1 for n in batch_judge.built_on(statement, 3)}, word
@@ -379,6 +384,16 @@ def check_fingerprint_rules(proof: bytes, base: bytes, shifted: bytes) -> None:
     assert not batch_judge.concludes({"rule": "joined", "moments": [{"goal": []}]})
     assert batch_judge.other_names({"atoms": [{"jet": {"name": "F"}}], "follows": [{"name": "orbit"}],
                                     "let": [["r", []]]}) == ["F", "orbit", "r"]
+    # Several claims under one choice (totum's ADR 140): each concludes, and each claim's motions print their names,
+    # with the least or greatest over a window that each names (ADR 148). A field's second name has totum's number.
+    under_one = {"rule": "same_for_all", "inner": [{"inner": {"rule": "numbers", "always": [claim]}},
+                                                   {"inner": {"rule": "numbers", "always": [claim]}}]}
+    assert batch_judge.concludes(under_one)
+    assert not batch_judge.concludes({**under_one, "inner": [*under_one["inner"], {"inner": {"rule": "numbers"}}]})
+    assert not batch_judge.concludes({**under_one, "inner": []})
+    windowed = {"rule": "same_for_all", "atoms": [{"jet": {"name": "F #2"}}], "inner": [
+        {"inner": {"rule": "numbers", "follows": [{"name": "low", "extremes": [["m", "least", []]]}]}}]}
+    assert batch_judge.other_names(windowed) == ["F", "low", "m"]
     print("ok  a statement of the rules after 0.11.0 concludes something only where it says something")
 
 
@@ -390,6 +405,10 @@ def check_trust_rules() -> None:
         return batch_judge.distrust(name, data, {"name": name, "shows": [0]}, [list(lines)])
 
     assert why([{"name": "x"}, {"name": "G M"}, {"name": "c" * 40}]) is None, "plain names were refused"
+    # totum numbers an unknown that has an earlier one's name, as the slots of a second bound on partials have.
+    assert why([{"name": "y_slot"}, {"name": "y_slot #2"}, {"whole": "n #3"}]) is None, "totum's numbered names were refused"
+    for numbered in ("y_slot #0", "y_slot #", "y_slot ##2", "y_slot #2 #2", "#2", "y_slot #12345"):
+        assert "not plain" in why([{"name": "x"}, {"name": numbered}]), numbered
     assert "not plain" in why([{"name": "x"}, {"whole": "n'"}]), "the name of a whole unknown is printed too"
     assert "two unknowns" in why([{"name": "x"}, {"whole": "x"}])
     assert "not plain" in why([{"name": "x"}], name=THEOREM + "\n")

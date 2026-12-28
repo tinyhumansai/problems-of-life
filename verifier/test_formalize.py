@@ -10,6 +10,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+import totum
 from totum import certificates
 from totum_modules import library
 from totum.errors import ChemError
@@ -2175,6 +2176,163 @@ def a_square():
 '''
 
 
+def judged(program, theorem):
+    """The judges' render of a theorem of a program that totum runs, stated or proved, as render_goal gives it."""
+    data = formalize.run_totum(program, 120)
+    checked = certificates.check(data)
+    assert not checked.problems, checked.problems
+    place = next(i for i, entry in enumerate(data["theorems"]) if entry["name"] == theorem)
+    return render_goal(theorem, data, data["theorems"][place], checked_words(data, checked)[place]), data
+
+
+# The words of totum's release after 0.12.0 (waves 5 and 6), each from that totum's own tests or docs.
+NEWER_WORDS = "over_window" in totum.__all__
+
+# Several claims under one choice (ADR 140), each a bound on partial derivatives (ADR 147): the slots of the second
+# bound have the names of the first's, which totum numbers ("y_slot #2"). From totum's tests/test_bounded_partials.py.
+BOUNDS_UNDER_ONE_CHOICE = """from totum import *
+
+y, k, C = unknown("y"), unknown("k"), unknown("C")
+
+
+@theorem(example=[k == 1, C == 3, y == 1])
+def one_bound_for_both():
+    with given(k > 0, C > 0), stated("one bound for both"):
+        return same_for_all([C], of=[k], show=lambda: [
+            show(partials_at_most(k * y**2, of=[y], orders=(0, 2), bound=C)),
+            show(partials_at_most(k * y, of=[y], orders=(0, 1), bound=C)),
+        ])
+
+
+@theorem
+def a_square():
+    with given(k > 0):
+        return show(k**2 > 0)
+"""
+
+TWO_NUMBERS = """from totum import *
+
+k, C, D, y = unknown("k"), unknown("C"), unknown("D"), unknown("y")
+
+
+@theorem{example}
+def two_numbers_for_all():
+    with given(k > 0, y > 0):
+{body}
+
+
+@theorem
+def a_square():
+    with given(k > 0):
+        return show(k**2 > 0)
+"""
+
+# What holds at every point around a claim about numbers (ADR 150). From totum's
+# tests/test_premises_around_numbers_claims.py.
+SMALL_PUSH = """from totum import *
+
+x, v, y, eps = unknown("x"), unknown("v"), unknown("y"), unknown("eps")
+F = field("F", "1", of=[y], order=1)
+SMALL = everywhere([F(y)**2 <= eps**2], at=[y], example=[(F, 0)])
+
+
+@theorem{example}
+def the_power_of_a_small_push_is_small():
+    with given(eps > 0):
+        with SMALL:
+{body}
+
+
+@theorem
+def a_square():
+    with given(eps > 0):
+        return show(eps**2 > 0)
+"""
+
+# Derivatives of any order of the numbers a motion defines (ADR 149). From totum's tests/test_jets_of_defined_numbers.py.
+TOP_OF_ORDER_THREE = """from totum import *
+
+y, v, s = unknown("y"), unknown("v"), unknown("s")
+y1, v1, p, w = unknown("y1"), unknown("v1"), unknown("p"), unknown("w")
+dy, dv = unknown("dy"), unknown("dv")
+top = follow(
+    "top", [(y, v), (v, -1), (s, 1)], of=[y1, v1], start=[(y, y1), (v, v1), (s, 0)], clock=s,
+    until=-v >= 0, along=[(v1, [(y, dy), (v, dv)])], order=3,
+)
+
+
+@theorem
+def it_bends_with_the_speed():
+    with stated("the height at the top bends with the speed as 1"):
+        return goes(
+            [(p, 0), (w, 0)],
+            [w > 0],
+            [ending("it bends", says(always=[
+                top.end(y, by=[v1, v1])(p, w) - 1 == 0,
+                top.end(y, by=[v1, y1, v1])(p, w) == 0,
+            ]))],
+            example=[p == 0, w == 1],
+        )
+
+
+@theorem
+def a_square():
+    with given(v > 0):
+        return show(v**2 > 0)
+"""
+
+# The least of a formula over a window of a motion (ADR 148), with what gives it its value at the example. From
+# totum's docs/specs/every-case/least-over-a-window.md and tests/test_least_over_a_window.py.
+LOWEST_POINT = """from totum import *
+
+z, w, c, u2, t2, u, t = (unknown(n) for n in ("z", "w", "c", "u2", "t2", "u", "t"))
+eps, delta, p = unknown("eps"), unknown("delta"), unknown("p")
+low = follow(
+    "low",
+    [(z, w), (w, -1), (c, 1)],
+    of=[u2, t2],
+    start=[(z, 0), (w, u2), (c, 0)],
+    clock=c,
+    at_time=t2,
+    least={"m": z},
+)
+kept = [c >= 0, w - u2 + c >= 0, u2 - c - w >= 0, z - u2 * c + c**2 / 2 >= 0]
+kept += [u2 * c - c**2 / 2 - z >= 0]
+
+
+@theorem
+def it_stays_above_where_it_ends():
+    with given(u2 >= 0, t2 - 2 * u2 >= 0):
+        return lasts(low.motion, throughout=[t2 - c >= 0], always=[], never_falls=kept,
+                     so=[z - u2 * t2 + t2**2 / 2 >= 0])
+
+
+@theorem
+def where_it_is_at_the_end():
+    with given(u2 >= 0, t2 > 0):
+        return lasts_for(t2, low.motion, clock=c, box=[(z, -(t2**2) - 1, u2 * t2 + 1), (w, u2 - t2 - 1, u2 + 1)],
+                         always=[], never_falls=kept, at_end=[u2 * t2 - t2**2 / 2 - z >= 0])
+
+
+def lowest(a, b):
+    return [over_window(low, "m", at=[a, b], by=it_stays_above_where_it_ends),
+            in_window(low, "m", at=[a, b], by=where_it_is_at_the_end)]
+
+
+@theorem
+def at_the_example():
+    return show((low.bound("m")(1, 2) - low.bound("m")(0, 2)) ** 2 - 9 < 0, using=[*lowest(1, 2), *lowest(0, 2)])
+
+
+@theorem(example=[eps == 3, u == 0, t == 2, p == 1, delta == 2], meets=[at_the_example])
+def the_lowest_point_moves_little_with_the_throw():
+    with stated("the lowest point is continuous in the speed of the throw"):
+        with given(eps > 0, t > 0, delta > 0, (p - u) ** 2 - delta**2 < 0):
+            return same_for_all([delta], of=[eps, u, t],
+                                show=lambda: show((low.bound("m")(p, t) - low.bound("m")(u, t)) ** 2 - eps**2 < 0))
+"""
+
+
 @unittest.skipUnless(formalize.STATED_GOALS, "the totum installed here cannot state these words yet")
 class StatedGoals(unittest.TestCase):
     """A goal that totum states, `with stated(...)`, is pinned as the judges render a proof of it."""
@@ -2221,6 +2379,59 @@ class StatedGoals(unittest.TestCase):
         # The names are words only: a proof that writes the formula out says the same, in other words, which the
         # judges do not take as the pinned statement. A proof keeps the starter's names.
         self.assertNotEqual(pinned, stated_and_proved(stated, written_out, "root_is_positive")[1])
+
+    @unittest.skipUnless(NEWER_WORDS, "the totum installed here has no several claims under one choice")
+    def test_several_claims_under_one_choice(self):
+        stated = TWO_NUMBERS.format(example="(example=[k == 1, y == 1, C == 1, D == 2])", body=(
+            '        with stated("two numbers"):\n'
+            "            return same_for_all([C, D], of=[k], show=lambda: [show(C * k * y - y == 0),\n"
+            "                                                              show(D * k * y - 2 * y == 0)])"))
+        proved = TWO_NUMBERS.format(example="", body=(
+            "        return same_for_all([(C, 1 / k), (D, 2 / k)], of=[k], show=lambda: [show(C * k * y - y == 0),\n"
+            "                                                                          show(D * k * y - 2 * y == 0)])"))
+        pinned, by_proof = stated_and_proved(stated, proved, "two_numbers_for_all")
+        self.assertEqual(pinned, by_proof)
+        self.assertIn("there are numbers C, D, made of k alone, with which each of these 2 claims is so", pinned)
+        self.assertIn("  claim 2 of 2:\n  given: y > 0\n  so: k * y * D - 2 * y == 0", pinned)
+
+    @unittest.skipUnless(NEWER_WORDS, "the totum installed here has no bound on partial derivatives")
+    def test_a_bound_on_partial_derivatives(self):
+        result = check(BOUNDS_UNDER_ONE_CHOICE, "physics")
+        pinned = result["statement"]
+        self.assertIn("so: y**2 * k and each of its partial derivatives in y through order 2 has a value, not above C "
+                      "and not below -C", pinned)
+        self.assertIn("claim 2 of 2:\n  so: y * k and each of its partial derivatives in y through order 1", pinned)
+        self.assertIn("partials_at_most", result["constructs"])
+        # Totum proves no such bound itself: a proof is written with its steps. The judges' render of the same
+        # statement is the pin, and the slots of the second bound are numbered as totum numbers them.
+        by_judges, data = judged(BOUNDS_UNDER_ONE_CHOICE, "one_bound_for_both")
+        self.assertEqual(pinned, by_judges)
+        self.assertIn("y_slot #2", [atom.get("name") for atom in data["statements"][0]["atoms"]])
+
+    @unittest.skipUnless(NEWER_WORDS, "the totum installed here has no premises around a claim about numbers")
+    def test_premises_at_every_point_around_a_claim_about_numbers(self):
+        claim = "return show(eps**2 * v**2 - (F(x) * v)**2 >= 0)"
+        stated = SMALL_PUSH.format(example="(example=[eps == 1, v == 2, x == 0])", body=(
+            '            with stated("the power of a small push is small"):\n                ' + claim))
+        proved = SMALL_PUSH.format(example="", body="            " + claim)
+        pinned, by_proof = stated_and_proved(stated, proved, "the_power_of_a_small_push_is_small")
+        self.assertEqual(pinned, by_proof)
+        self.assertIn("  at every point y: eps**2 - F(y)**2 >= 0\n  given: eps > 0\n", pinned)
+
+    @unittest.skipUnless(NEWER_WORDS, "the totum installed here has no derivatives of any order of defined numbers")
+    def test_derivatives_of_any_order_of_a_defined_number(self):
+        pinned = check(TOP_OF_ORDER_THREE, "physics")["statement"]
+        self.assertIn("[jet v1=2] after a number of top is its derivative of order 2, twice in its argument v1", pinned)
+        self.assertIn("top.y(p, w) [jet v1=2] - 1 == 0", pinned)
+        self.assertEqual(pinned, judged(TOP_OF_ORDER_THREE, "it_bends_with_the_speed")[0])
+
+    @unittest.skipUnless(NEWER_WORDS, "the totum installed here has no least over a window")
+    def test_a_least_over_a_window(self):
+        pinned = check(LOWEST_POINT, "physics")["statement"]
+        self.assertIn("low.m of (u2, t2) is the greatest number that z is not below at any moment from the start to "
+                      "that moment", pinned)
+        self.assertIn("so: eps**2 + 2 * low.m(p, t) * low.m(u, t) - low.m(p, t)**2 - low.m(u, t)**2 > 0", pinned)
+        self.assertEqual(pinned, judged(LOWEST_POINT, "the_lowest_point_moves_little_with_the_throw")[0])
 
     def test_the_starter_is_the_program_with_a_comment(self):
         result = check(PUCK_STATED, "physics")

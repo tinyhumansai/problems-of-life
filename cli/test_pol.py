@@ -1785,6 +1785,41 @@ def square():
         below = self.GOES.replace('unknown("a")', 'unknown("a", below=5)')
         self.assertIsNone(self.render(below, "goal"))
 
+    # Several claims under one choice (totum's ADR 140), each a bound on partial derivatives (ADR 147). The slots of the
+    # second bound have the names of the first's, which totum numbers: "y_slot #2".
+    BOUNDS = """from totum import *
+y, k, C = unknown("y"), unknown("k"), unknown("C")
+@theorem(example=[k == 1, C == 3, y == 1])
+def goal():
+    with given(k > 0, C > 0), stated("one bound for both"):
+        return same_for_all([C], of=[k], show=lambda: [
+            show(partials_at_most(k * y**2, of=[y], orders=(0, 2), bound=C)),
+            show(partials_at_most(k * y, of=[y], orders=(0, 1), bound=C))])
+@theorem
+def square():
+    with given(k > 0):
+        return show(k**2 > 0)
+"""
+
+    def test_claims_under_one_choice_and_bounds_on_partials_are_printed(self) -> None:
+        has = subprocess.run([self.totum, "-c", "import totum; assert 'partials_at_most' in totum.__all__"],
+                             capture_output=True)
+        if has.returncode != 0:
+            self.skipTest("the totum here has no bound on partial derivatives")
+        text = self.render(self.BOUNDS, "goal")
+        self.assertIsNotNone(text)
+        self.assertIn("\n  claim 2 of 2:\n  so: y * k and each of its partial derivatives in y through order 1 has a value, "
+                      "not above C and not below -C\n", text)
+        self.assertEqual(text, self.render(self.BOUNDS, "goal", words=False))
+        renamed = "next(a for a in raw['atoms'] if a.get('name') == 'y_slot #2')['name'] = {!r}"
+        self.assertIn("goal\n", self.render(self.BOUNDS, "goal", change=renamed.format("y_slot #7"), words=False))
+        for name in ("y_slot #0", "y_slot ##2", "pi #2"):
+            with self.subTest(name=name):
+                self.assertIsNone(self.render(self.BOUNDS, "goal", change=renamed.format(name), words=False))
+        # Each claim is held to the rules of what prints: one that the reader does not print is refused.
+        self.assertIsNone(self.render(self.BOUNDS, "goal", change="raw['inner'][1]['inner']['rule'] = 'partials'",
+                                      words=False))
+
     def test_a_question_is_printed_without_its_answer(self) -> None:
         program = """from totum import *
 x = unknown("x")

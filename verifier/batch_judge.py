@@ -71,13 +71,20 @@ MAX_FOUND = 10
 MAX_TEXT_CHARS = 50_000
 # A name that certificates.py prints as it is must be plain, so that it cannot pass for statement text.
 PLAIN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?: [A-Za-z0-9_]+)*")
+# What totum puts after the name of an unknown, a whole unknown or a field that has the name of an earlier one ("z #2",
+# as the slots of a second bound on partial derivatives have): the name before it is held to PLAIN_NAME.
+LABEL = re.compile(r" #[1-9][0-9]{0,3}$")
 MAX_NAME_CHARS = 40
 MAX_THEOREM_NAME_CHARS = 80  # a theorem name may be longer than an unknown's (#88)
 # The steps that name another statement by its number: how long each is, and where the numbers are.
 # ["use", statement, which, into, given, bounds] and ["kept", statement, which, at, names, given, each];
 # after 0.11.0 (totum's ADR 119) also ["ends", d, at, first, names, given, goes, names, given, start, below]
-# and ["at_end", d, at, first, names, given]. totum lists them in certificates/work.py (_STEPS_THAT_CITE).
-NAMING_STEPS = {"use": (6, (1,)), "kept": (7, (1,)), "ends": (11, (3, 6)), "at_end": (6, (3,))}
+# and ["at_end", d, at, first, names, given]. totum lists them in certificates/work.py (_STEPS_THAT_CITE). The
+# release with the least or greatest over a window (totum's ADR 148) adds ["over", d, k, at, cited, names, given,
+# start, which, window, values, rates] and ["inside", d, k, at, cited, names, given, start, which, late], which cite
+# a lasts and a lasts_for (certificates/extremes.py, by follow_steps._cited) and are not in that list.
+NAMING_STEPS = {"use": (6, (1,)), "kept": (7, (1,)), "ends": (11, (3, 6)), "at_end": (6, (3,)),
+                "over": (12, (4,)), "inside": (10, (4,))}
 # A field "statement" names one wherever it is: a link of `joined`, of `handover` and of a method, and the
 # side in the answer of `whether`. A list "sides" names the two sides of a split of `goes`. And a statement's
 # own "of" (what `refutes` refutes) and "back" (what `comes_back` comes back by). totum's _FIELDS_THAT_CITE,
@@ -495,7 +502,8 @@ def distrust(name: str, data: dict, theorem: dict, shown: list[list[str]]) -> st
       statement `inner`, and a question about a motion in what it asks (`asked`). A `joined` may keep it
       in `moments`, one after another (concludes()).
     - After 0.11.0 a statement prints more names as they are: of fields, of motions that define numbers,
-      and of formulas (`let`). Each is plain too.
+      of the least or greatest over a window that each names, and of formulas (`let`). Each is plain too, but
+      that totum may number an unknown or a field that has the name of an earlier one ("z #2", unlabelled()).
     """
     statements = data["statements"]
     if not is_plain(name, MAX_THEOREM_NAME_CHARS):
@@ -506,7 +514,7 @@ def distrust(name: str, data: dict, theorem: dict, shown: list[list[str]]) -> st
             one = printed_name(atom)
             if one is None:
                 continue
-            if not is_plain(one):
+            if not is_plain(unlabelled(one)):
                 return not_plain(f"an unknown is named {one!r:.60}")
             if one in seen:
                 return not_plain(f"two unknowns are named {one!r:.60}")
@@ -534,6 +542,11 @@ def is_plain(name: object, most: int = MAX_NAME_CHARS) -> bool:
     return isinstance(name, str) and len(name) <= most and PLAIN_NAME.fullmatch(name) is not None
 
 
+def unlabelled(name: object) -> object:
+    """A name without the number that totum gives an unknown, a whole unknown or a field of an earlier one's name."""
+    return LABEL.sub("", name, count=1) if isinstance(name, str) else name
+
+
 def printed_name(atom: object) -> object:
     """The name certificates.py prints for an atom, as _read_atoms reads it: an unknown's or a whole unknown's."""
     if isinstance(atom, dict):
@@ -549,15 +562,22 @@ def has_claims(statement: dict, word: str) -> bool:
 
 
 def other_names(statement: dict) -> list[object]:
-    """The other names that a statement prints as they are: of each field (a jet of it), of each motion that
-    defines numbers (`follows`, also in `inner`) and of each formula (`let`)."""
+    """The other names that a statement prints as they are: of each field (a jet of it, without totum's number,
+    unlabelled()), of each motion that defines numbers (`follows`, also in `inner`, or in each of several claims
+    under one choice) and of the least or greatest over a window that it names (`extremes`), and of each formula
+    (`let`)."""
     found: list[object] = []
     for atom in statement.get("atoms") or []:
         if isinstance(atom, dict) and isinstance(atom.get("jet"), dict):
-            found.append(atom["jet"].get("name"))
-    for part in (statement, statement.get("inner")):
+            found.append(unlabelled(atom["jet"].get("name")))
+    inner = statement.get("inner")
+    claims = [one.get("inner") for one in inner if isinstance(one, dict)] if isinstance(inner, list) else [inner]
+    for part in (statement, *claims):
         if isinstance(part, dict) and isinstance(part.get("follows"), list):
-            found += [one.get("name") if isinstance(one, dict) else one for one in part["follows"]]
+            for one in part["follows"]:
+                found.append(one.get("name") if isinstance(one, dict) else one)
+                extremes = one.get("extremes") if isinstance(one, dict) else None
+                found += [each[0] if isinstance(each, list) and each else each for each in extremes or []]
     for one in statement.get("let") or []:
         found.append(one[0] if isinstance(one, list) and one else one)
     return found
@@ -583,7 +603,11 @@ def concludes(statement: object) -> bool:
     if statement.get("rule") == "joined" and says_something({"moments": statement.get("moments")}):
         return True
     if statement.get("rule") == "same_for_all":
-        return concludes(statement.get("inner"))
+        inner = statement.get("inner")
+        if isinstance(inner, list):
+            # Several claims under one choice (totum's ADR 140): each concludes something.
+            return bool(inner) and all(isinstance(one, dict) and concludes(one.get("inner")) for one in inner)
+        return concludes(inner)
     if statement.get("rule") == "whether":
         return concludes(statement.get("asked"))
     return False

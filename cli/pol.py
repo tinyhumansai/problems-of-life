@@ -466,11 +466,16 @@ def renumbered_goal(certificates, name, raw):
 PRINTED_RULES = {"numbers", "lasts", "happens", "hits", "eventually", "joined", "reaches", "settles", "tells", "goes",
                  "same_for_all", "whether"}
 # The atoms whose words are their own: a plain name cannot print as one of them. A box root ("root of ..."), Gamma,
-# erf and the others are left out until a goal needs them.
+# erf and the others are left out until a goal needs them. "partials" is the largest size of some partial derivatives
+# (totum's ADR 147), printed as its own line: each formula, the coordinates and orders, where its slots are and the
+# bound, "... through order 2 has a value, not above B and not below -B".
 PRINTED_ATOMS = {"unknown", "whole", "pi", "root", "inverse", "exp", "log", "sin", "cos", "whole_turn", "integral",
-                 "open", "jet", "follow", "floor", "least"}
+                 "open", "jet", "follow", "floor", "least", "partials"}
 # A name that a statement prints as it is: one word, so that it cannot read as two atoms or as words of a line.
 PRINTED_NAME = r"[A-Za-z][A-Za-z0-9_]{0,39}"
+# What totum puts after the name of an unknown, a whole number or a field that has the name of an earlier one, as the
+# slots of two bounds on partial derivatives do ("z #2", printed in brackets). Names stay one to an atom.
+PRINTED_LABEL = r"(?: #[1-9][0-9]{0,3})?"
 # The name of an answer of tells or a way of goes, which the words print in quotes.
 WAY_NAME = r"[A-Za-z][A-Za-z0-9]*(?: [A-Za-z0-9]+)*"
 
@@ -487,29 +492,40 @@ def printed_goal(certificates, name, raw, words=None):
 
     Only what prints faithfully is taken: the rules and atoms above, names of one plain word (an unknown named "pi"
     prints as the angle), no bound below (it prints as "above 0"), and a question without its answer, so that a
-    proof of either side prints the question that was asked. None otherwise, and always on 0.11.0 and
-    before, whose goals renumbered_goal prints.
+    proof of either side prints the question that was asked. Several claims under one choice (totum's ADR 140) are
+    each held to the same rules. None otherwise, and always on 0.11.0 and before, whose goals renumbered_goal prints.
     """
     import re
 
     if not says_new_words(certificates) or not isinstance(raw, dict) or raw.get("rule") not in PRINTED_RULES:
         return None
     inside = raw.get("inner") or raw.get("asked") or {}
-    if inside and (not isinstance(inside, dict) or inside.get("rule") not in PRINTED_RULES - {"same_for_all", "whether"}):
+    # Several claims under one choice (totum's ADR 140) are a list, each with its statement in "inner".
+    claims = ([one.get("inner") if isinstance(one, dict) else None for one in inside] if isinstance(inside, list)
+              else [inside] if inside else [])
+    if any(not isinstance(one, dict) or one.get("rule") not in PRINTED_RULES - {"same_for_all", "whether"}
+           for one in claims):
         return None
     try:
         statement = certificate_part(certificates, "_read_statement")(raw)
     except Exception:  # A statement that totum cannot read says nothing here.
         return None
-    parts = [statement, *(one for one in (getattr(statement, "inner", None), getattr(statement, "asked", None))
-                          if one is not None)]
+    inside_parts = (getattr(statement, "inner", None), getattr(statement, "asked", None))
+    parts = [statement, *(view.inner for view in getattr(statement, "under_one_choice", ()) if view.inner is not None),
+             *(one for one in inside_parts if one is not None)]
+    if len(parts) != 1 + len(claims):
+        return None
     atoms = statement.atoms
-    plain = re.compile(PRINTED_NAME)
+    plain, labelled = re.compile(PRINTED_NAME), re.compile(PRINTED_NAME + PRINTED_LABEL)
     names = [atom.name for atom in atoms if atom.kind in ("unknown", "whole")]
-    printed = [*names, *(atom.name for atom in atoms if atom.kind == "jet"),
-               *(one.name for part in parts for one in part.follows), *(one.name for one in statement.lets)]
+    fields = [atom.name for atom in atoms if atom.kind == "jet"]
+    # The motions that define numbers, and the least or greatest over a window that each names (ADR 148).
+    follows = [one for part in parts for one in part.follows]
+    printed = [*(one.name for one in follows), *(each.name for one in follows for each in getattr(one, "extremes", ())),
+               *(one.name for one in statement.lets)]
     if (any(atom.kind not in PRINTED_ATOMS or atom.below is not None or atom.range is not None for atom in atoms)
-            or len(set(names)) != len(names) or "pi" in names
+            or len(set(names)) != len(names) or any(one.split(" #")[0] == "pi" for one in names if isinstance(one, str))
+            or not all(isinstance(one, str) and labelled.fullmatch(one) for one in [*names, *fields])
             or not all(isinstance(one, str) and plain.fullmatch(one) for one in printed)):
         return None
     ways = [one.name for part in parts for one in part.endings]
@@ -1484,7 +1500,7 @@ def check_certificate(python: str, proofs: Path, folder: Path, theorem: str, ope
     result, output = folder / "checked.json", folder / "check.log"
     constants = {"GOAL_MARKER": GOAL_MARKER, "CERTIFICATE_PARTS": CERTIFICATE_PARTS, "RENUMBERED_PARTS": RENUMBERED_PARTS,
                  "PRINTED_RULES": PRINTED_RULES, "PRINTED_ATOMS": PRINTED_ATOMS, "PRINTED_NAME": PRINTED_NAME,
-                 "WAY_NAME": WAY_NAME}
+                 "PRINTED_LABEL": PRINTED_LABEL, "WAY_NAME": WAY_NAME}
     script = ("".join(f"{name} = {value!r}\n" for name, value in constants.items())
               + "\n".join(inspect.getsource(one) for one in (certificate_part, says_new_words, at_defaults, renumbered_goal,
                                                              printed_goal, canonical_goal, canonical_goals))
