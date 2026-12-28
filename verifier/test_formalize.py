@@ -714,6 +714,61 @@ def horizon_is_inside():
         self.assertIn("curved_spacetime.schwarzschild_radius", result["constructs"])
         self.assertIn("GM", result["statement"])
 
+    def test_astronomy_goal_can_use_a_rotating_black_hole(self):
+        """A black hole's own law counts for the astronomy topic, as an orbit or a spacetime does.
+
+        `rotating_black_holes.orbit_pace` is already a LIBRARY function and is accepted under `physics`,
+        so refusing it under the topic that black holes belong to turned the gate into a statement about
+        which four programs were listed rather than about the model behind the claim.
+        """
+        program = """from totum import *
+rb = use("rotating_black_holes")
+pace = unknown("pace")
+@theorem(example=[pace == exact("0.01")])
+def the_pace_is_small():
+    with given(pace == exact("0.01"), example=[pace == exact("0.01")]):
+        return show(rb.orbit_pace(25, 0) < pace)
+"""
+        result = check(program, "astronomy")
+        self.assertIn("rotating_black_holes.orbit_pace", result["constructs"])
+
+    def test_astronomy_refuses_rather_than_raises_when_a_candidate_cannot_be_perturbed(self):
+        """A candidate whose doubled value cannot be evaluated is skipped, not allowed to escape.
+
+        The candidates are sorted, so `rotating_black_holes.orbit_pace` is now tried first. Doubling it
+        here makes the goal's denominator zero, and without a handler that arithmetic error left
+        `check_astronomy` and reached the caller as an unreadable goal instead of a verdict -- and any
+        later candidate was never tried. The goal as written is fine: it is accepted under `physics`.
+        """
+        program = """from totum import *
+rb = use("rotating_black_holes")
+gap = unknown("gap")
+@theorem(example=[gap == exact("0.016")])
+def the_gap_is_positive():
+    with given(gap == exact("0.016"), example=[gap == exact("0.016")]):
+        return show(gap + 1 / (exact("0.016") - rb.orbit_pace(25, 0)) > 0)
+"""
+        check(program, "physics")
+        with self.assertRaisesRegex(Invalid, "gravity model"):
+            check(program, "astronomy")
+
+    def test_astronomy_still_refuses_a_black_hole_law_that_does_not_drive_the_goal(self):
+        """The gate perturbs each candidate and asks that the goal's target change.
+
+        Here the law only says what `pace` equals, so the goal is about `pace` either way: the widened
+        candidate set must not turn a law that decorates a hypothesis into a passing astronomy model.
+        """
+        program = """from totum import *
+rb = use("rotating_black_holes")
+pace = unknown("pace")
+@theorem(example=[pace == exact("0.008")])
+def the_pace_is_small():
+    with given(pace == rb.orbit_pace(25, 0), example=[pace == exact("0.008")]):
+        return show(pace < exact("0.01"))
+"""
+        with self.assertRaisesRegex(Invalid, "gravity model"):
+            check(program, "astronomy")
+
     def test_refuses_prose_and_does_not_execute_calls(self):
         for body in ('return sorry("trust me")','return show(True)','return show(__import__("os"))'):
             with self.subTest(body=body), self.assertRaises(Invalid):
