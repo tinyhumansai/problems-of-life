@@ -69,7 +69,7 @@ starting state, as totum does: `happens(..., throughout=[...], example=[x == 0, 
 There is no limit on the number of syntax nodes, so a large problem can be stated in full. What bounds a
 goal is its size and its time:
 
-- the program is at most 16 KiB;
+- the program is at most 32 KiB;
 
 - its rendered goal is at most 64 KiB;
 

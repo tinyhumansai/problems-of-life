@@ -575,8 +575,8 @@ def t_draft_formalization(problem_id: str, program: str, scope: str, topic: str)
         return {"error": "Give the approved proposed problem's ID."}
     if topic not in FORMALIZATION_TOPICS:
         return {"error": "Choose physics, chemistry, astronomy or quantum."}
-    if not program.strip() or len(program.encode("utf-8")) > 16_384 or "\0" in program:
-        return {"error": "Give a nonempty UTF-8 Totum goal up to 16 KiB."}
+    if not program.strip() or len(program.encode("utf-8")) > 32_768 or "\0" in program:
+        return {"error": "Give a nonempty UTF-8 Totum goal up to 32 KiB."}
     scope = scope.strip()
     if not 20 <= len(scope) <= 2000:
         return {"error": "Describe the model and its scope in 20 to 2000 characters."}

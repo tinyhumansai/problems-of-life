@@ -140,8 +140,8 @@ MAX_GOALS = 8
 # What bounds an open goal (team#91): not a count of syntax nodes, so a large problem can be stated in
 # full, but its size and its time. Each limit is the API's too (pol-golang-backend): raise both together.
 #
-# The program, which the API, `pol` and the site form cap at 16 KiB (internal/proposals/formalizations.go).
-MAX_PROGRAM_BYTES = 16 << 10
+# The program, which the API, `pol` and the site form cap at 32 KiB (internal/proposals/formalizations.go).
+MAX_PROGRAM_BYTES = 32 << 10
 #
 # The rendered goal, which the API stores up to 64 KiB (internal/proposals/formalizations.go).
 MAX_STATEMENT_BYTES = 64 << 10

@@ -83,8 +83,9 @@ FORMALIZATIONS_NAMESPACE = "problems-of-life-formalizations"
 FORMALIZATION_FIRST_LINE = "problems-of-life formalization v1"
 FORMALIZATIONS_FIRST_LINE = "problems-of-life formalizations v1"
 FORMALIZATION_TOPICS = ("physics", "chemistry", "astronomy", "quantum")
-MAX_FORMALIZATION_BYTES = 60_000
-MAX_PROGRAM_BYTES = 16_384
+# The formalization's JSON: a program of MAX_PROGRAM_BYTES and a scope of 2,000 characters, escaped.
+MAX_FORMALIZATION_BYTES = 120_000
+MAX_PROGRAM_BYTES = 32_768
 TAG = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 FIRST_LINE = "problems-of-life submission v1"
 FIRST_LINE_V2 = "problems-of-life submission v2"
