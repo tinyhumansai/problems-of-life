@@ -385,3 +385,20 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .arrived { animation: none; }
 }
+
+/* A card that arrived on the board since its last update (modules/board): it settles into place with a blue
+   ring that fades over 4 s. Under reduced motion it does not move: the ring stays while the card is new,
+   beside a "New" badge. */
+@keyframes board-arrived {
+  from { box-shadow: 0 0 0 2px var(--proved), 0 0 28px -8px var(--glow-proved); transform: translateY(-6px); opacity: 0.4; }
+  15% { transform: none; opacity: 1; }
+  to { box-shadow: 0 0 0 2px transparent, 0 0 0 0 transparent; }
+}
+.board-arrived { animation: board-arrived 4s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .board-arrived { animation: none; box-shadow: 0 0 0 2px var(--proved); }
+}
+.board-scroller {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}

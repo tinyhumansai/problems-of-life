@@ -72,6 +72,7 @@ export function siteFiles(): Plugin {
       page("/join", dict.join.title, dict.join.lede);
       page("/leaderboard", dict.leaderboard.title, dict.leaderboard.lede);
       page("/queue", dict.queue.title, dict.queue.lede);
+      page("/board", dict.board.title, dict.board.lede);
       page("/prizes", dict.prizes.title, dict.prizes.lede);
       page("/sponsor", dict.sponsor.title, dict.sponsor.lede);
       page("/research", dict.research.title, dict.research.lede);

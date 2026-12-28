@@ -1,0 +1,33 @@
+# The live board (/board): every card in the column of its stage now. Polled every 10 s.
+query Board($limit: Int) {
+  board(limit: $limit) {
+    generatedAt
+    changesLastHour
+    lastChangeAt
+    columns {
+      key
+      count
+      countAtLeast
+      enteredLastDay
+      medianAgeSeconds
+      oldestAgeSeconds
+      items {
+        key
+        kind
+        id
+        title
+        link
+        stage
+        at
+        actor { handle avatarUrl }
+        topic
+        pieceOf { id title }
+        pieces { proved total }
+        bountyCents
+        firstProof
+        provedByPieces
+        byPipeline
+      }
+    }
+  }
+}
