@@ -92,7 +92,9 @@ def choose(args, seen: set[str]) -> list[dict]:
 
 def claims_of(name: str, before: dict, asked: int | None) -> int:
     """How many claims a batch takes from a paper: the same in every run, or a claim that broke off could be left out for good."""
-    began = before.get("claims", 1) if before else asked or 1
+    began = before.get("claims", asked) if before else asked or 1
+    if began is None:  # a batch from before the number was saved: a guess could leave claims out
+        raise SystemExit(f"The batch {name} does not say how many claims it takes from a paper. Give the --claims it was started with (1 if none was given).")
     if asked not in (None, began):
         raise SystemExit(f"The batch {name} was started with --claims {began}. Use another name for --claims {asked}.")
     return began

@@ -209,6 +209,10 @@ class Pipeline(Folder):
         self.assertEqual([claims_of("b", {}, None), claims_of("b", {}, 2), claims_of("b", {"claims": 2}, None), claims_of("b", {"claims": 2}, 2)], [1, 2, 2, 2])
         with self.assertRaises(SystemExit):
             claims_of("b", {"claims": 2}, 1)
+        old = {"model": "deepseek-flash"}  # from before the number was saved
+        self.assertEqual(claims_of("b", old, 2), 2)
+        with self.assertRaises(SystemExit):
+            claims_of("b", old, None)
 
     def test_a_stop_ends_the_batch_and_is_no_mark_against_the_model(self):
         [r], batch = self.run_once({"claims": [CLAIM]}, DRAFT, deepseek.Stop("HTTP 402"))
@@ -359,6 +363,21 @@ class Approval(Folder):
         submit.make_review(self.folder)
         write(self.folder / self.name / "scope.txt", "Another scope.")
         submit.mark_review(self.folder)
+        with self.assertRaises(SystemExit):
+            submit.decide(self.folder, [self.name], "approved", "someone")
+
+    def test_a_change_while_the_page_is_redrawn_is_not_passed_off_as_read(self):
+        submit.make_review(self.folder)
+        read = submit.read_files
+
+        def read_then_edit(folder, name):
+            files = read(folder, name)
+            write(self.folder / self.name / "scope.txt", "Another scope.")
+            return files
+
+        with mock.patch.object(submit, "read_files", read_then_edit):
+            submit.mark_review(self.folder)
+        self.assertNotIn("Another scope.", (self.folder / "review.md").read_text())
         with self.assertRaises(SystemExit):
             submit.decide(self.folder, [self.name], "approved", "someone")
 

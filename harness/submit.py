@@ -66,10 +66,15 @@ def fault(row: dict, files: dict[str, str], *steps: str) -> str | None:
     return None
 
 
-def make_review(folder: Path) -> Path:
-    """Write review.md, and remember exactly which files it shows: a yes counts for those only."""
+def snapshot(folder: Path) -> tuple[dict[str, dict], dict[str, dict[str, str]]]:
+    """Every ready problem and its files, read once."""
     rows = ready(folder)
-    files = {name: read_files(folder, name) for name in rows}
+    return rows, {name: read_files(folder, name) for name in rows}
+
+
+def make_review(folder: Path, taken=None) -> Path:
+    """Write review.md, and remember exactly which files it shows: a yes counts for those only."""
+    rows, files = taken or snapshot(folder)
     write(folder / "review.md", review_page(folder, rows, files))
     write(folder / "reviewed.json", {name: fingerprint(row, files[name]) for name, row in rows.items()})
     return folder / "review.md"
@@ -77,9 +82,11 @@ def make_review(folder: Path) -> Path:
 
 def mark_review(folder: Path) -> None:
     """Put new decisions on the page. When a file changed since the page was made it stays as it is: redrawing it would pass
-    off a change that nobody has read as shown."""
-    if all(load(folder / "reviewed.json").get(name) == fingerprint(row, read_files(folder, name)) for name, row in ready(folder).items()):
-        make_review(folder)
+    off a change that nobody has read as shown. The page is drawn from the same copy that was compared, for the same reason."""
+    rows, files = taken = snapshot(folder)
+    shown = load(folder / "reviewed.json")
+    if all(shown.get(name) == fingerprint(row, files[name]) for name, row in rows.items()):
+        make_review(folder, taken)
 
 
 def review_page(folder: Path, rows: dict[str, dict], files: dict[str, dict[str, str]]) -> str:
