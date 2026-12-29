@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import os
 import re
 import threading
 import time
@@ -21,11 +22,16 @@ STATUSES = ("ready", "no_claim", "bad_claim", "duplicate", "gave_up", "failed_ch
 
 
 def write(path: Path, data) -> None:
+    """Put a file in place whole. Each writer has its own temporary file: `report` may run next to another command, and two
+    that shared one could mix their texts."""
     path.parent.mkdir(parents=True, exist_ok=True)
     text = data if isinstance(data, str) else json.dumps(data, indent=1, ensure_ascii=False)
-    fresh = path.with_name(path.name + ".tmp")
-    fresh.write_text(text, encoding="utf-8", errors="replace")  # a model can send half a character
-    fresh.replace(path)
+    fresh = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        fresh.write_text(text, encoding="utf-8", errors="replace")  # a model can send half a character
+        fresh.replace(path)
+    finally:
+        fresh.unlink(missing_ok=True)
 
 
 def score_of(value, most: float) -> float:

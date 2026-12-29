@@ -191,6 +191,25 @@ class Pipeline(Folder):
         self.assertEqual(self.run_once()[0], [])
         self.assertEqual([r["status"] for r in report.results(self.folder)], ["ready"])
 
+    def test_two_writers_of_one_file_never_mix(self):
+        page, long, short, real, others = self.folder / "review.md", "long " * 5000 + "end A", "short, end B", Path.replace, []
+
+        def while_the_other_writes(fresh, target):  # both have written their text, and neither is in place yet
+            if not others:
+                others.append(threading.Thread(target=write, args=(page, short)))
+                others[0].start()
+                others[0].join()
+                self.assertEqual(page.read_text(), short)
+            return real(fresh, target)
+
+        with mock.patch.object(Path, "replace", while_the_other_writes):
+            write(page, long)
+        self.assertEqual(page.read_text(), long)
+        self.assertEqual([p.name for p in self.folder.iterdir()], ["review.md"])
+        with mock.patch.object(Path, "replace", side_effect=OSError("the disk is full")), self.assertRaises(OSError):
+            write(page, short)
+        self.assertEqual((page.read_text(), len(list(self.folder.iterdir()))), (long, 1))
+
     def test_a_paper_that_was_broken_off_goes_on_with_its_other_claims(self):
         other = {**CLAIM, "title": "Is the push of a laser on a black sail half of the push on a mirror?"}
         source = {"doi": "10.1000/sail", "url": URL, "registry": "Crossref", "publisher": None}
