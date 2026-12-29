@@ -1726,41 +1726,67 @@ def stated_cut_laws(tree):
     return tuple(sorted((program, tuple(sorted(names))) for program, names in wanted.items()))
 
 
-def run_goal_child(source, proofs, cut):
+def run_goal_child(source, proofs, record, cut):
     """The process that runs totum on a stated goal (run_goal starts it): totum's command, with what `use` finds of
     the library cut to what the goal reads (cut_programs), as check does for a goal it reads. The cut is made here,
-    in the process that runs the goal, as totum keeps what it loaded in that process. Returns totum's exit code."""
+    in the process that runs the goal, as totum keeps what it loaded in that process. Returns totum's exit code.
+
+    It writes to `record` what totum checked of the examples it was given: the place in the program, (line, end line,
+    column, end column), of each call that gave an example which totum then found a case of (a `given` block's, or a
+    motion's start), and the theorems whose own example, @theorem(example=...), checked their goal."""
     from totum import cli
+    from totum.prover.core import given as givens
     source = Path(source).resolve()
     laws = stated_cut_laws(ast.parse(source.read_text(encoding="utf-8"))) if cut == "cut" else ()
     parts = cut_programs(laws) if laws else {}
-    if not parts:
-        return cli.main(["--proofs", proofs, str(source)])
-    # totum's command starts by forgetting what it loaded from a library whose files it has not read yet, which
-    # here would be the cut parts; in a process of its own there is nothing else to forget.
-    forget = cli.forget
-    cli.forget = lambda **_: None
+    places, case_for, forget = [], givens._case_for, cli.forget
+
+    def case_of_an_example(example, *args, **kwargs):
+        found = case_for(example, *args, **kwargs)
+        frame = sys._getframe(1)
+        while example and found is not None and frame is not None:
+            if Path(frame.f_code.co_filename).resolve() == source:
+                places.append(list(frame.f_code.co_positions())[frame.f_lasti // 2])
+                break
+            frame = frame.f_back
+        return found
+
+    givens._case_for = case_of_an_example
+    if parts:
+        # totum's command starts by forgetting what it loaded from a library whose files it has not read yet, which
+        # here would be the cut parts; in a process of its own there is nothing else to forget.
+        cli.forget = lambda **_: None
     try:
-        with only_these(parts):
-            return cli.main(["--proofs", proofs, str(source)])
+        with only_these(parts) if parts else contextlib.nullcontext():
+            code = cli.main(["--proofs", proofs, str(source)])
+            result = library._checked.get(source)
     finally:
-        cli.forget = forget
+        givens._case_for, cli.forget = case_for, forget
+    instances = [theorem.name for theorem in result.theorems if theorem.instance_checked] if result else []
+    Path(record).write_text(json.dumps({"examples": places, "instances": instances}), encoding="utf-8")
+    return code
 
 
 def run_totum(program, seconds, cut=True):
-    """totum --proofs on the program, in a folder and a process of its own: the proof file's data. With `cut`, the
-    library programs that the goal reads are cut to what it reads (run_goal_child)."""
+    """totum --proofs on the program, in a folder and a process of its own: the proof file's data."""
+    return run_goal(program, seconds, cut)[0]
+
+
+def run_goal(program, seconds, cut=True):
+    """totum --proofs on the program, in a folder and a process of its own: the proof file's data, and what totum
+    checked of the examples it was given (run_goal_child). With `cut`, the library programs that the goal reads are
+    cut to what it reads."""
     with tempfile.TemporaryDirectory(prefix="pol-goal-") as folder:
         source = Path(folder) / "problem.totum.py"
         source.write_text(program, encoding="utf-8")
-        proofs = Path(folder) / "proofs.json"
+        proofs, record = Path(folder) / "proofs.json", Path(folder) / "examples.json"
         # -I keeps the folder and the environment off the path, so the verifier and totum are named: the goal's
         # container has totum on PYTHONPATH (deploy/sandbox/Dockerfile), which -I does not read.
         child = ("import sys; sys.path[:0] = sys.argv[1:3]; import formalize; "
                  "sys.exit(formalize.run_goal_child(*sys.argv[3:]))")
         here = [str(Path(__file__).resolve().parent), str(Path(totum.__file__).resolve().parents[1])]
         try:
-            run = subprocess.run([sys.executable, "-I", "-B", "-c", child, *here, str(source), str(proofs),
+            run = subprocess.run([sys.executable, "-I", "-B", "-c", child, *here, str(source), str(proofs), str(record),
                                   "cut" if cut else "whole"],
                                  capture_output=True, text=True, timeout=seconds, cwd=folder, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
@@ -1770,9 +1796,27 @@ def run_totum(program, seconds, cut=True):
         # claim of the program that does not hold, exits with 1.
         said = " ".join(line.split(": error: ", 1)[-1] for line in (run.stdout + run.stderr).splitlines()
                         if ": error: " in line)
-        require(run.returncode == 0 and proofs.is_file(),
+        require(run.returncode == 0 and proofs.is_file() and record.is_file(),
                 f"totum could not state the goal: {said}" if said else "totum could not state the goal.")
-        return json.loads(proofs.read_text(encoding="utf-8"))
+        return json.loads(proofs.read_text(encoding="utf-8")), json.loads(record.read_text(encoding="utf-8"))
+
+
+def goal_example_places(theorem, returned):
+    """Where an example of the stated goal is taken, as (line, end line, column, end column): each call in a `with`
+    that the goal is under (given(..., example=...)), the call that it returns (a motion's start), and a call that a
+    lambda given to that call returns (same_for_all(..., show=lambda: goes(..., example=...)))."""
+    parents = {child: node for node in ast.walk(theorem) for child in ast.iter_child_nodes(node)}
+    calls, node = [], returned
+    while node is not theorem:
+        node = parents[node]
+        if isinstance(node, ast.With):
+            calls += [item.context_expr for item in node.items]
+    value = returned.value
+    calls.append(value)
+    if isinstance(value, ast.Call):
+        calls += [one.body for one in [*value.args, *(kw.value for kw in value.keywords)] if isinstance(one, ast.Lambda)]
+    return {(call.lineno, call.end_lineno, call.col_offset, call.end_col_offset) for call in calls
+            if isinstance(call, ast.Call)}
 
 
 def check_stated(program, topic, seconds=STATED_SECONDS):
@@ -1823,7 +1867,7 @@ def check_stated(program, topic, seconds=STATED_SECONDS):
                             and isinstance(node.ctx, ast.Load) and node.id not in defined | KNOWN_NAMES})
     require(not unknown_words, f"The totum that the judges run has no {', '.join(unknown_words[:5])}, and the "
             "program does not define it.")
-    data = run_totum(program, seconds)
+    data, examples = run_goal(program, seconds)
     checked = certificates.check(data)
     require(not checked.problems, "The second check of the goal's proof file failed: "
             + "; ".join(str(problem) for problem in checked.problems[:3]))
@@ -1849,9 +1893,11 @@ def check_stated(program, topic, seconds=STATED_SECONDS):
     require(len(starter.encode()) <= MAX_STARTER_BYTES, f"The published goal would be over {MAX_STARTER_BYTES // 1024} KiB.")
     called = {node.func.id for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
     constructs = sorted((called & set(totum.__all__)) | {"stated"})
-    examples = [node for node in ast.walk(theorem) if isinstance(node, ast.keyword) and node.arg == "example"]
+    # An example counts where totum checked it for this goal: its theorem's own, or one given where the goal takes it.
+    places = goal_example_places(theorem, inner.body[-1])
+    checked = theorem.name in examples["instances"] or any(tuple(place) in places for place in examples["examples"])
     return {"theorem": theorem.name, "statement": statement, "starter": starter, "constructs": constructs,
-            "instance": ["stated: totum checked the example it was given"] * bool(examples),
+            "instance": ["stated: totum checked the example it was given"] * checked,
             "library": sorted(stated_laws(tree))}
 
 

@@ -2481,13 +2481,14 @@ class StatedGoals(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, "gravity"):
             accept(with_law, "astronomy")
 
+    RATE = CalledLaws.RATE.replace("        return show(", '        with stated("a positive rate"):\n'
+                                   "            return show(")
+    RATE += "\n\n@theorem\ndef a_square():\n    with given(k > 0):\n        return show(k**2 > 0)\n"
+
     def test_a_stated_goal_runs_only_the_library_it_rests_on(self):
         # Whole, kinetics takes minutes: totum's run of the goal loads only the part of it that rate rests on, as
         # check does for a goal it reads. The cut is made in the run's own process, where `use` looks for it.
-        stated = CalledLaws.RATE.replace("        return show(", '        with stated("a positive rate"):\n'
-                                         "            return show(")
-        stated += "\n\n@theorem\ndef a_square():\n    with given(k > 0):\n        return show(k**2 > 0)\n"
-        self.assertEqual(formalize.check_stated(stated, "chemistry")["library"], ["kinetics.rate"])
+        self.assertEqual(formalize.check_stated(self.RATE, "chemistry")["library"], ["kinetics.rate"])
 
     def test_a_cut_library_states_the_same_goal_as_the_whole_one(self):
         with_law = PUCK_STATED.replace("slide = [(place, speed)]",
@@ -2515,6 +2516,37 @@ class StatedGoals(unittest.TestCase):
                              env={"PYTHONPATH": home, "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"})
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertEqual(json.loads(run.stdout), ["stated: totum checked the example it was given"])
+
+    def test_an_example_counts_only_where_totum_checks_it(self):
+        no_example = PUCK_STATED.replace(", example=[place == 0, speed == 1, begins_at == 0]", "")
+        with_law = no_example.replace("slide = [(place, speed)]",
+                                      'mechanics = use("mechanics")\nslide = [(place, mechanics.momentum(1, speed))]')
+        under = '    with stated("each puck goes one way"):'
+        nowhere = {
+            "a keyword of a call that checks nothing": with_law.replace(under, "    ignored = dict(example=[])\n" + under),
+            "a function nothing calls": with_law.replace(
+                under, "    spare = lambda: given(speed > 0, example=[speed == 1])\n" + under),
+            "an empty example": with_law.replace(under, "    with given(speed > 0, example=[]):\n    " + under).replace(
+                "        return goes(", "            return goes("),
+            "a given the goal is not under": with_law.replace(
+                under, "    with given(speed > 0, example=[speed == 1]):\n        pass\n" + under),
+        }
+        for why, program in nowhere.items():
+            with self.subTest(why=why):
+                self.assertEqual(check(program, "physics")["instance"], [])
+                with self.assertRaisesRegex(Invalid, "exact example"):
+                    accept(program, "physics")
+        checked = {
+            "the motion's start": with_law.replace("[gets_away, stays])",
+                                                   "[gets_away, stays], example=[place == 0, speed == 1, begins_at == 0])"),
+            "the given the goal is under": with_law.replace(under, "    with given(speed > 0, example=[speed == 1]):\n    "
+                                                            + under).replace("        return goes(", "            return goes("),
+        }
+        for why, program in checked.items():
+            with self.subTest(why=why):
+                self.assertEqual(accept(program, "physics")["instance"], ["stated: totum checked the example it was given"])
+        # The theorem's own example, @theorem(example=...), which totum checks against the goal.
+        self.assertEqual(accept(self.RATE, "chemistry")["instance"], ["stated: totum checked the example it was given"])
 
 
 @unittest.skipIf(formalize.STATED_GOALS, "the totum installed here can state these words")
