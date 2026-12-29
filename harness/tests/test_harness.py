@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from harness import checker, deepseek, gates, laws, papers, prompts, report, site, submit
-from harness.__main__ import finished, read_statements
+from harness.__main__ import claims_of, finished, read_statements
 from harness.pipeline import Batch, source_in, write
 
 LIGHTSAIL = (Path(prompts.HERE) / "examples/lightsail.totum.py").read_text()
@@ -129,7 +129,8 @@ class Pipeline(Folder):
         self.assertEqual((first["source"], second["source"]), (URL, None))
         file.write_text(json.dumps([{"title": "New", "body": "y"}, {"title": "T", "body": f"See {URL}"}]))
         self.assertEqual(read_statements(file)[1]["key"], first["key"])  # a key does not depend on the place in the file
-        for bad in ([{"title": "T", "body": "b", "key": "batch.json"}], [{"title": "T"}], {"a": 1}, [{"title": "T", "body": "b", "key": "../../x"}], [{"title": "T", "body": "b", "key": "k"}] * 2):
+        for bad in ([{"title": "T", "body": "b", "key": "batch.json"}], [{"title": "T", "body": "b", "key": "BATCH.JSON"}],
+                    [{"title": "T", "body": "b", "key": "a"}, {"title": "U", "body": "b", "key": "A"}], [{"title": "T"}], {"a": 1}, [{"title": "T", "body": "b", "key": "../../x"}], [{"title": "T", "body": "b", "key": "k"}] * 2):
             file.write_text(json.dumps(bad))
             with self.assertRaises(SystemExit):
                 read_statements(file)
@@ -204,6 +205,11 @@ class Pipeline(Folder):
         self.assertEqual(finished(self.folder), {"2606.20149"})
         self.assertEqual((self.folder / "2606.20149/p1.result.json").read_bytes(), first)
 
+    def test_a_batch_keeps_its_number_of_claims(self):
+        self.assertEqual([claims_of("b", {}, None), claims_of("b", {}, 2), claims_of("b", {"claims": 2}, None), claims_of("b", {"claims": 2}, 2)], [1, 2, 2, 2])
+        with self.assertRaises(SystemExit):
+            claims_of("b", {"claims": 2}, 1)
+
     def test_a_stop_ends_the_batch_and_is_no_mark_against_the_model(self):
         [r], batch = self.run_once({"claims": [CLAIM]}, DRAFT, deepseek.Stop("HTTP 402"))
         self.assertEqual((r["status"], batch.stopped), ("error", "HTTP 402"))
@@ -264,7 +270,7 @@ class Approval(Folder):
     def test_a_program_never_goes_to_another_text(self):
         self.approve()
         self.submit()
-        write(self.folder / self.name / "proposal.md", "Another problem.")
+        write(self.folder / self.name / "proposal.md", "Another problem, with a text that is long enough for the site.")
         self.approve()
         self.status = "approved"
         self.assertIn("not the one that was sent", self.submit())
@@ -412,9 +418,9 @@ class Approval(Folder):
         with self.assertRaises(RuntimeError):
             find([row(1, soon)], mock.Mock(side_effect=OSError("404")))
 
-        files = {"problem.totum.py": "def goal():\n    return 1\n", "scope.txt": "All of it.\n"}
+        files = {"problem.totum.py": "def goal():\n    return 1\n", "scope.txt": "All of it, at every angle.\n"}
         attempt = {**attempt, "step": "formalize", "proposal": "c-0123456789ab"}
-        same = {"program": files["problem.totum.py"], "scope": "All of it.", "topic": "physics", "createdAt": soon}
+        same = {"program": files["problem.totum.py"], "scope": "All of it, at every angle.", "topic": "physics", "createdAt": soon}
 
         def drafts(*rows):
             with mock.patch.object(pol, "read_own_formalizations", return_value=list(rows)):
@@ -424,6 +430,29 @@ class Approval(Folder):
             self.assertIsNone(drafts(other))
         with self.assertRaises(RuntimeError):
             drafts({**same, "program": "other", "repaired": True})
+
+    def test_what_pol_would_refuse_is_said_before_a_send_is_recorded(self):
+        scope = self.folder / self.name / "scope.txt"
+        first = scope.read_text()
+        write(scope, "Too short.")
+        submit.make_review(self.folder)
+        with self.assertRaises(SystemExit) as refused:
+            submit.decide(self.folder, [self.name], "approved", "someone")
+        self.assertIn("20 to 2,000", str(refused.exception))
+        write(scope, first)
+        self.approve()
+        with mock.patch.object(checker.pol(), "problem_content", side_effect=ValueError("The text is too long.")):
+            self.assertIn("cannot be sent: The text is too long", self.submit())
+        self.assertEqual((self.sent, submit.load(self.folder / "sent.json").get(self.name)), ([], None))
+        self.assertIn("propose sent", self.submit())
+
+        # A send that `pol` itself refused never arrived, and only the step that was sent counts.
+        attempt = {"step": "propose", "at": submit.now(), "title": "A title", "tags": [], "topic": "physics", "proposal": "c-0123456789ab"}
+        files = {"proposal.md": "Short.", "problem.totum.py": "program", "scope.txt": "All of it, at every angle."}
+        self.assertIsNone(submit.find_sent(attempt, files))
+        drafts = [{"program": "program", "scope": files["scope.txt"], "topic": "physics", "createdAt": submit.now()}]
+        with mock.patch.object(checker.pol(), "read_own_formalizations", return_value=drafts):
+            self.assertEqual(submit.find_sent({**attempt, "step": "formalize"}, files), "c-0123456789ab")
 
     def test_a_program_broken_by_hand_cannot_be_approved(self):
         write(self.folder / self.name / "problem.totum.py", PROGRAM.replace("4 * measured_push >", "2 * measured_push >"))
@@ -513,10 +542,11 @@ class Gates(unittest.TestCase):
             self.assertTrue(gates.has_number(number, quote), quote)
         for number, quote in (("7.1", "a ray of 7.115 MeV"), ("115", "a ray of 7.115 MeV"), ("9", "90,000 yr"), ("", "90,000 yr"),
                               ("400", "1,400 K"), ("8", "3\\times 10^{8} W"), ("5", "at \u22125 K"),
-                              ("3", "3e8 W"), ("8", "3e8 W"), ("-8", "3e-8 W"), ("3", "3 \u00d7 10^8 W"), ("10^8", "3\\times 10^{8} W"), ("2", "W m^-2")):
+                              ("3", "3e8 W"), ("8", "3e8 W"), ("-8", "3e-8 W"), ("3", "3 \u00d7 10^8 W"), ("10^8", "3\\times 10^{8} W"), ("2", "W m^-2"),
+                              ("5", "was .5 A"), ("5e-3", "was .5e-3 A"), (".5", "was .5e-3 A")):
             self.assertFalse(gates.has_number(number, quote), number)
         for number, quote in (("300", "sample 2 300 K"), ("300", "at 300. 5 samples"), ("5", "from 1 to 5 K"), ("5", "of 1-5 K"),
-                              ("3e8", "3e8 W"), ("3", "3 eV"), ("300", "200, 300 K"), ("5.5 \u00b1 0.2", "5.5 \u00b1 0.2 K")):
+                              ("3e8", "3e8 W"), (".5", "was .5 A"), ("-.5", "was -.5 A"), ("3", "3 eV"), ("300", "200, 300 K"), ("5.5 \u00b1 0.2", "5.5 \u00b1 0.2 K")):
             self.assertTrue(gates.has_number(number, quote), quote)
         for wrong, right in (("0.3 W", "0.3 \\mu W"), ("0.3 MW", "0.3 mW"), ("7 MeV from", "7 MeV \\gamma from")):
             self.assertNotIn(gates.plain(wrong), gates.plain(right))

@@ -88,7 +88,7 @@ def tidy(claim: dict) -> dict:
 
 
 # A number as a text has it, with its sign, its thousands and its power of ten. A lone exponent counts as one too.
-WHOLE = re.compile(r"(?:(?<!\d)-)?\d+(?:[.,]\d+)*(?:\^[+-]?\d+| ?x ?10 ?\^ ?[+-]?\d+|[eE][+-]?\d+)?|\^[+-]?\d+")
+WHOLE = re.compile(r"(?:(?<!\d)-)?(?:\d+(?:[.,]\d+)*|\.\d+)(?:\^[+-]?\d+| ?x ?10 ?\^ ?[+-]?\d+|[eE][+-]?\d+)?|\^[+-]?\d+")
 
 
 def has_number(written: str, quote: str) -> bool:

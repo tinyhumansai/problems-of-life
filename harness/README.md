@@ -85,7 +85,7 @@ on the site for exactly what was sent, and holds the problem back when it cannot
 
 `deepseek-flash`, because it is the cheapest DeepSeek model that thinks before it answers, and the checker catches what it gets
 wrong. `--model deepseek-v4-pro` costs three to four and a half times as much for new input and output. **This choice has not
-been measured yet**: the first pilot decides it. A batch keeps the model it began with. Prices are in `deepseek.py`, with the date they were read.
+been measured yet**: the first pilot decides it. A batch keeps the model and the `--claims` it began with. Prices are in `deepseek.py`, with the date they were read.
 
 ## What keeps bad problems out
 

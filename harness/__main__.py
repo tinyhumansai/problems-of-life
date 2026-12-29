@@ -60,7 +60,8 @@ def read_statements(path: Path) -> list[dict]:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise SystemExit(f"{path} is not a JSON list of problems with a title and a body: {error!r}") from None
     keys = [i["key"] for i in items]
-    if len(set(keys)) < len(keys) or not all(NAME.fullmatch(k) and not k.endswith(OWN) for k in keys):
+    # A Mac takes A and a for the same file.
+    if len({k.lower() for k in keys}) < len(keys) or not all(NAME.fullmatch(k) and not k.lower().endswith(OWN) for k in keys):
         raise SystemExit(f"{path}: each key must be different, of letters, digits, dots, dashes and underscores, and must not end "
                          f"in {', '.join(OWN)}.")
     return items
@@ -89,6 +90,14 @@ def choose(args, seen: set[str]) -> list[dict]:
     return items
 
 
+def claims_of(name: str, before: dict, asked: int | None) -> int:
+    """How many claims a batch takes from a paper: the same in every run, or a claim that broke off could be left out for good."""
+    began = before.get("claims", 1) if before else asked or 1
+    if asked not in (None, began):
+        raise SystemExit(f"The batch {name} was started with --claims {began}. Use another name for --claims {asked}.")
+    return began
+
+
 def cmd_run(args) -> None:
     checker.require_pin()
     folder = batch_folder(args.batch)
@@ -96,6 +105,7 @@ def cmd_run(args) -> None:
         before = submit.load(folder / "batch.json")
         if before and before["model"] != args.model:
             raise SystemExit(f"The batch {args.batch} was started with {before['model']}. Use another name for {args.model}.")
+        args.claims = claims_of(args.batch, before, args.claims)
         try:
             model = DeepSeek(args.model, max_usd=args.max_usd, ledger=folder / "calls.jsonl")
         except ModelError as error:
@@ -123,7 +133,7 @@ def run(args, folder: Path, model: DeepSeek) -> None:
                 raise SystemExit("arXiv gave no papers. Try again in a minute, or change --query, --fields or --start.")
             write(listed, items)
     items = [i for i in items if i["key"] not in done]
-    write(folder / "batch.json", {"model": args.model, "totum": laws.pinned(), "prompts": prompts.VERSION, "laws": len(laws.names())})
+    write(folder / "batch.json", {"model": args.model, "claims": args.claims, "totum": laws.pinned(), "prompts": prompts.VERSION, "laws": len(laws.names())})
     print(f"{len(items)} sources to do, {len(done)} done before. Folder: {folder}")
     batch.run(items, work, workers=args.workers)
 
@@ -195,7 +205,7 @@ def main() -> None:
     kind = run.add_mutually_exclusive_group()
     kind.add_argument("--statements", type=Path, help="a JSON file of problems that already have a text")
     kind.add_argument("--proposals", nargs="+", metavar="c-ID", help="approved proposals of the site that wait for a program")
-    run.add_argument("--claims", type=int, default=1, help="the most problems to take from one paper")
+    run.add_argument("--claims", type=int, help="the most problems to take from one paper (1); a batch keeps the number it began with")
     run.add_argument("--model", choices=PRICES, default="deepseek-flash")
     run.add_argument("--max-usd", type=float, default=2.0, help="stop starting calls once the batch has cost this much")
     run.add_argument("--workers", type=int, default=8)

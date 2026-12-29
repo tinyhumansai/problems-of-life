@@ -53,6 +53,19 @@ def text_print(title: str, body: str) -> str:
     return hashlib.sha256(f"{title.strip()}\n{body.strip()}".replace("\r\n", "\n").encode()).hexdigest()
 
 
+def fault(row: dict, files: dict[str, str], *steps: str) -> str | None:
+    """Why `pol` would refuse these files at one of the steps before it sends anything, or None. It is asked before a send is
+    recorded, as a send that cannot start must not look like one whose reply was lost."""
+    try:
+        if "propose" in steps:
+            checker.pol().problem_content(row["title"], files["proposal.md"], row.get("tags") or [])
+        if "formalize" in steps:
+            checker.pol().formalization_content(files["problem.totum.py"], files["scope.txt"], row["topic"])
+    except ValueError as error:
+        return str(error)
+    return None
+
+
 def make_review(folder: Path) -> Path:
     """Write review.md, and remember exactly which files it shows: a yes counts for those only."""
     rows = ready(folder)
@@ -101,6 +114,9 @@ def decide(folder: Path, names: list[str], decision: str, by: str, why: str = ""
             if shown.get(name) != fingerprint(rows[name], files):
                 raise SystemExit(f"{name} is not as review.md shows it. Run `report {folder.name}`, read it again, and then approve it. "
                                  "Nothing was recorded.")
+            wrong = fault(rows[name], files, "formalize", *([] if rows[name].get("proposal") else ["propose"]))
+            if wrong:
+                raise SystemExit(f"{name} cannot be sent: {wrong} Nothing was recorded.")
             found = checker.check(files["problem.totum.py"], rows[name]["topic"])
             if not found["ok"]:
                 raise SystemExit(f"{name} does not pass the checker: {found['error']} Nothing was recorded.")
@@ -129,6 +145,8 @@ def find_sent(attempt: dict, files: dict[str, str], look=site.proposal) -> str |
     A match is the whole payload as `pol` builds it, sent by this person in this time, so sending it again could only make a
     second copy. Anything close to it but not the same raises RuntimeError: then a person has to look."""
     pol = checker.pol()
+    if fault(attempt, files, attempt["step"]):
+        return None  # `pol` refuses these before it sends anything
     start = when(attempt["at"]) - datetime.timedelta(minutes=15)  # the two clocks may differ, and pol allows this much
     try:
         if attempt["step"] == "propose":
@@ -193,6 +211,8 @@ def submit(folder: Path, model: str, *, go: bool = False, most: int | None = Non
                 continue
             del state["sending"]
             if found:
+                for old in ("error", "refused"):
+                    state.pop(old, None)
                 state["proposal"] = found
                 state |= ({"text": attempt["text"], "proposed": attempt["at"]} if attempt["step"] == "propose"
                           else {"sha256": attempt["sha256"], "formalized": attempt["at"]})
@@ -223,6 +243,10 @@ def submit(folder: Path, model: str, *, go: bool = False, most: int | None = Non
         else:
             step = ["propose", "--title", row["title"], "--body-file", str(copy / "proposal.md"),
                     *(x for t in row.get("tags") or [] for x in ("--tag", t)), *labels]
+        wrong = fault(row, files, "formalize", *([] if proposal else ["propose"]))
+        if wrong:
+            say(f"{name}: skipped, it cannot be sent: {wrong} Change it, run `report {folder.name}` and approve it again")
+            continue
         acted += 1
         if not go:
             say(f"{name}: would run pol {step[0]} ({row['title'][:70]})")
