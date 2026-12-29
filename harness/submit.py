@@ -38,34 +38,47 @@ def ready(folder: Path) -> dict[str, dict]:
     return {f"{r['key']}/{r['part']}": r for r in results(folder) if r["status"] == "ready"}
 
 
-def fingerprint(folder: Path, name: str, row: dict) -> str:
-    text = json.dumps([row["title"], row["topic"], row.get("tags"),
-                       *((folder / name / f).read_text(encoding="utf-8") for f in FILES)])
+def read_files(folder: Path, name: str) -> dict[str, str]:
+    """The files of a problem, read once: what is shown, checked, approved and sent is this copy and not the live files."""
+    return {f: (folder / name / f).read_text(encoding="utf-8") for f in FILES}
+
+
+def fingerprint(row: dict, files: dict[str, str]) -> str:
+    text = json.dumps([row["title"], row["topic"], row.get("tags"), *(files[f] for f in FILES)])
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def text_print(folder: Path, name: str, row: dict) -> str:
-    """The text that a proposal was sent with. Its program must never go to another text."""
-    return hashlib.sha256((row["title"] + "\n" + (folder / name / "proposal.md").read_text(encoding="utf-8")).encode()).hexdigest()
+def text_print(title: str, body: str) -> str:
+    """The text of a proposal. A program must never go to another text than the one it was approved with."""
+    return hashlib.sha256(" ".join(f"{title}\n{body}".split()).encode()).hexdigest()
 
 
 def make_review(folder: Path) -> Path:
     """Write review.md, and remember exactly which files it shows: a yes counts for those only."""
-    write(folder / "review.md", review_page(folder))
-    write(folder / "reviewed.json", {name: fingerprint(folder, name, row) for name, row in ready(folder).items()})
+    rows = ready(folder)
+    files = {name: read_files(folder, name) for name in rows}
+    write(folder / "review.md", review_page(folder, rows, files))
+    write(folder / "reviewed.json", {name: fingerprint(row, files[name]) for name, row in rows.items()})
     return folder / "review.md"
 
 
-def review_page(folder: Path) -> str:
+def mark_review(folder: Path) -> None:
+    """Put new decisions on the page. When a file changed since the page was made it stays as it is: redrawing it would pass
+    off a change that nobody has read as shown."""
+    if all(load(folder / "reviewed.json").get(name) == fingerprint(row, read_files(folder, name)) for name, row in ready(folder).items()):
+        make_review(folder)
+
+
+def review_page(folder: Path, rows: dict[str, dict], files: dict[str, dict[str, str]]) -> str:
     """One page with every ready problem: what a person reads before the yes."""
     decided = load(folder / "approvals.json")
     out = [f"# Batch {folder.name}: problems to approve", "",
            "For each one: is the claim worth asking, does the program say the same, and are the numbers in the source?", "",
            f"    python -m harness approve {folder.name} <id> [<id> ...] --by <your GitHub handle>",
            f"    python -m harness reject {folder.name} <id> --by <your GitHub handle> --why \"...\"", ""]
-    for name, row in ready(folder).items():
+    for name, row in rows.items():
         mark = decided.get(name, {}).get("decision", "not decided")
-        body, program, scope = ((folder / name / f).read_text(encoding="utf-8").strip() for f in FILES)
+        body, program, scope = (files[name][f].strip() for f in FILES)
         notes = [f"- Reviewer's note: {n}" for n in row.get("notes") or []]
         notes += [f"- Compare: {n}" for n in row.get("compare") or []]
         expected = [f"- The model expects (not sent): {row['expected']}"] if row.get("expected") else []
@@ -83,14 +96,15 @@ def decide(folder: Path, names: list[str], decision: str, by: str, why: str = ""
     for name in names:
         if name not in rows:
             raise SystemExit(f"{name} is not a ready problem of this batch. Nothing was recorded.")
+        files = read_files(folder, name)
         if decision == "approved":
-            if shown.get(name) != fingerprint(folder, name, rows[name]):
+            if shown.get(name) != fingerprint(rows[name], files):
                 raise SystemExit(f"{name} is not as review.md shows it. Run `report {folder.name}`, read it again, and then approve it. "
                                  "Nothing was recorded.")
-            found = checker.check((folder / name / "problem.totum.py").read_text(encoding="utf-8"), rows[name]["topic"])
+            found = checker.check(files["problem.totum.py"], rows[name]["topic"])
             if not found["ok"]:
                 raise SystemExit(f"{name} does not pass the checker: {found['error']} Nothing was recorded.")
-        decided[name] = {"decision": decision, "by": by, "at": now(), "why": why, "sha256": fingerprint(folder, name, rows[name])}
+        decided[name] = {"decision": decision, "by": by, "at": now(), "why": why, "sha256": fingerprint(rows[name], files)}
     write(path, decided)
 
 
@@ -104,21 +118,44 @@ def run_pol(arguments: list[str]) -> str:
     return done.stdout
 
 
-def find_sent(title: str, proposal: str | None, since: str) -> str | None:
-    """What the site has from this person of a send whose reply was lost: the proposal's id, or None when it has nothing.
-    Raises RuntimeError when the site cannot be asked."""
+def when(text) -> datetime.datetime:
+    at = datetime.datetime.fromisoformat(str(text))
+    return at if at.tzinfo else at.replace(tzinfo=datetime.UTC)
+
+
+def find_sent(attempt: dict, files: dict[str, str], look=site.proposal) -> str | None:
+    """What the site has of a send whose reply was lost: the proposal's id, or None when it surely has nothing. It goes by
+    what was sent, never by a title or a time alone. Raises RuntimeError when it cannot tell."""
     pol = checker.pol()
+    start = when(attempt["at"]) - datetime.timedelta(minutes=15)  # the two clocks may differ, and pol allows this much
     try:
-        if proposal is None:
+        if attempt["step"] == "propose":
             own = pol.read_own_proposals()
             if own is None:
                 raise RuntimeError("your proposals could not be read")
-            return next((r["id"] for r in own if r.get("title") == title and site.ID.fullmatch(str(r.get("id")))), None)
-        start = datetime.datetime.fromisoformat(since) - datetime.timedelta(minutes=2)
-        drafts = [str(d.get("createdAt") or "") for d in pol.read_own_formalizations(proposal)]
-        return proposal if any(datetime.datetime.fromisoformat(d) >= start for d in drafts if d) else None
-    except (pol.Failure, ValueError, TypeError) as error:
-        raise RuntimeError(str(error)) from None
+            for row in own:
+                if when(row["createdAt"]) >= start and str(row.get("title")).strip() == attempt["title"].strip():
+                    try:
+                        there = look(row["id"])
+                    except (OSError, ValueError):
+                        raise RuntimeError(f"{row['id']} has the same title and its text cannot be read; see: pol proposals") from None
+                    if text_print(there["title"], there["body"]) == attempt["text"]:
+                        return row["id"]
+            if len(own) >= 200 and when(own[-1]["createdAt"]) >= start:
+                raise RuntimeError("the site lists only your newest 200 proposals, and this one may be older")
+            return None
+        drafts = pol.read_own_formalizations(attempt["proposal"])
+        sent = [files["problem.totum.py"].split(), files["scope.txt"].split(), attempt["topic"]]
+        for d in drafts:
+            if [str(d.get("program")).split(), str(d.get("scope")).split(), d.get("topic")] == sent:
+                return attempt["proposal"]
+        if any(d.get("repaired") and when(d["createdAt"]) >= start for d in drafts):
+            raise RuntimeError("the site rewrote a draft that may be this one; see: pol formalizations " + attempt["proposal"])
+        if len(drafts) >= 50 and when(drafts[-1]["createdAt"]) >= start:
+            raise RuntimeError("the site lists only your newest 50 drafts, and this one may be older")
+        return None
+    except (pol.Failure, ValueError, TypeError, KeyError) as error:
+        raise RuntimeError(f"{type(error).__name__}: {error}") from None
 
 
 def submit(folder: Path, model: str, *, go: bool = False, most: int | None = None, pol=run_pol, look=site.proposal,
@@ -128,63 +165,68 @@ def submit(folder: Path, model: str, *, go: bool = False, most: int | None = Non
     labels = ["--agent", "pol-harness", "--model", model]
     acted = 0
     for name, row in rows.items():
-        yes, state = decided.get(name, {}), sent.setdefault(name, {})
-        proposal = state.get("proposal") or row.get("proposal")
+        yes, state, files = decided.get(name, {}), sent.setdefault(name, {}), read_files(folder, name)
+        proposal, text = state.get("proposal") or row.get("proposal"), text_print(row["title"], files["proposal.md"])
+        copy = folder / ".sending" / name  # exactly what is sent: `pol` reads it from here, and so does the search after a lost reply
         if yes.get("decision") != "approved":
             say(f"{name}: skipped, no yes from a person")
             continue
-        if yes["sha256"] != fingerprint(folder, name, row):
+        if yes["sha256"] != fingerprint(row, files):
             say(f"{name}: skipped, the files changed after the yes; approve it again")
             continue
         if state.get("formalized") and state.get("sha256") == yes["sha256"]:
             say(f"{name}: already sent as {proposal}" + (f", and refused: {state['refused']}" if state.get("refused") else ""))
             continue
-        if state.get("text") and state.get("proposal") and state["text"] != text_print(folder, name, row):
-            say(f"{name}: skipped, its text is not the one that was sent as {proposal}")
-            continue
+        attempt = state.get("sending")
+        if attempt:
+            if not go:
+                say(f"{name}: a send at {attempt['at']} did not finish; --go asks the site for it first")
+                continue
+            try:
+                found = find(attempt, read_files(folder / ".sending", name))
+            except (RuntimeError, OSError) as error:
+                say(f"{name}: skipped, a send at {attempt['at']} did not finish, and what became of it is not clear: {error}")
+                continue
+            del state["sending"]
+            if found:
+                state["proposal"] = found
+                state |= ({"text": attempt["text"], "proposed": attempt["at"]} if attempt["step"] == "propose"
+                          else {"sha256": attempt["sha256"], "formalized": attempt["at"]})
+            write(path, sent)
+            say(f"{name}: the {attempt['step']} that did not finish " + (f"had arrived, as {found}" if found else "had not arrived"))
+            if found:
+                continue
         if most is not None and acted >= most:
             say(f"{name}: left for the next run (--most {most})")
             continue
-        if state.get("sending"):
-            if not go:
-                say(f"{name}: a send at {state['sending']} did not finish; --go asks the site for it first")
-                continue
-            try:
-                found = find(row["title"], proposal, state["sending"])
-            except RuntimeError as error:
-                say(f"{name}: skipped, a send at {state['sending']} did not finish and the site could not be asked: {error}")
-                continue
-            if found and proposal:
-                state.update(formalized=state["sending"], sha256=yes["sha256"])
-            elif found:
-                state.update(proposal=found, proposed=state["sending"])
-            state.pop("sending")
-            write(path, sent)
-            say(f"{name}: the send that did not finish " + (f"had arrived, as {found}" if found else "had not arrived"))
-            if found:
-                continue
-        place = folder / name
+        if state.get("proposal") and state.get("text", text) != text:
+            say(f"{name}: skipped, its text is not the one that was sent as {proposal}")
+            continue
         if proposal:
             if go or state.get("proposal"):
                 try:
-                    status = look(proposal).get("status")
+                    there = look(proposal)
+                    status = there.get("status")
                 except (OSError, ValueError) as error:  # a rejected proposal is a 404 for everyone but its author
-                    status = f"rejected, or it cannot be read now ({error}); see: pol proposals {proposal}"
+                    there, status = {}, f"rejected, or it cannot be read now ({error}); see: pol proposals {proposal}"
                 if status != "approved":
                     say(f"{name}: {proposal} is {status}. Its program is sent once the text is approved")
                     continue
-            step = ["formalize", proposal, str(place / "problem.totum.py"), "--scope", (place / "scope.txt").read_text(encoding="utf-8"),
-                    "--topic", row["topic"], *labels]
+                if "text" not in state and text_print(str(there.get("title")), str(there.get("body"))) != text:
+                    say(f"{name}: skipped, its text is not the one the site has as {proposal}")
+                    continue
+            step = ["formalize", proposal, str(copy / "problem.totum.py"), "--scope", files["scope.txt"], "--topic", row["topic"], *labels]
         else:
-            step = ["propose", "--title", row["title"], "--body-file", str(place / "proposal.md"),
+            step = ["propose", "--title", row["title"], "--body-file", str(copy / "proposal.md"),
                     *(x for t in row.get("tags") or [] for x in ("--tag", t)), *labels]
         acted += 1
         if not go:
             say(f"{name}: would run pol {step[0]} ({row['title'][:70]})")
             continue
-        state["sending"] = now()
-        if step[0] == "propose":
-            state["text"] = text_print(folder, name, row)
+        for file, content in files.items():
+            write(copy / file, content)
+        state["sending"] = {"step": step[0], "at": now(), "proposal": proposal, "title": row["title"], "topic": row["topic"],
+                            "text": text, "sha256": yes["sha256"]}
         write(path, sent)
         try:
             output = pol(step)
@@ -202,11 +244,12 @@ def submit(folder: Path, model: str, *, go: bool = False, most: int | None = Non
         if step[0] == "propose" and not found:
             say(f"{name}: sent, but the reply has no id. The next run looks for it.")
             continue
-        state.pop("sending"), state.pop("error", None), state.pop("refused", None)
+        for old in ("sending", "error", "refused"):
+            state.pop(old, None)
         if step[0] == "propose":
-            state.update(proposal=found.group(), proposed=now())
+            state.update(proposal=found.group(), text=text, proposed=now())
         else:
-            state.update(proposal=proposal, formalized=now(), sha256=yes["sha256"])
+            state.update(proposal=proposal, text=text, sha256=yes["sha256"], formalized=now())
             if "It was refused at once" in output:
                 state["refused"] = " ".join(output.split())[:600]
         write(path, sent)

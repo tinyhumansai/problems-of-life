@@ -18,6 +18,7 @@ from .pipeline import Batch, source_in, write
 
 # Outside the repository: it holds the texts of papers, what was paid for, and the record of what was sent.
 BATCHES = Path(os.environ.get("POL_HARNESS_HOME") or Path.home() / ".pol-harness").expanduser() / "batches"
+OWN = (".json", ".jsonl", ".md", ".tmp")  # what a batch calls its own files, next to a folder for each source
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
 
 
@@ -40,12 +41,8 @@ def alone(folder: Path):
 
 
 def finished(folder: Path) -> set[str]:
-    """The sources a batch is done with. One that ended in an error is tried again, unless it gave a ready problem: a
-    second try would write over what a person may have approved."""
-    rows = report.results(folder)
-    ready = {r["key"] for r in rows if r["status"] == "ready"}
-    broken = {r["key"] for r in rows if r["status"] == "error"}
-    return {r["key"] for r in rows} - (broken - ready)
+    """The sources a batch is done with: every claim has a result, and none ended in an error."""
+    return {p.parent.name for p in folder.glob("*/finished.json")}
 
 
 def elsewhere(folder: Path) -> set[str]:
@@ -63,8 +60,9 @@ def read_statements(path: Path) -> list[dict]:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise SystemExit(f"{path} is not a JSON list of problems with a title and a body: {error!r}") from None
     keys = [i["key"] for i in items]
-    if len(set(keys)) < len(keys) or not all(NAME.fullmatch(k) for k in keys):
-        raise SystemExit(f"{path}: each key must be different, of letters, digits, dots, dashes and underscores.")
+    if len(set(keys)) < len(keys) or not all(NAME.fullmatch(k) and not k.endswith(OWN) for k in keys):
+        raise SystemExit(f"{path}: each key must be different, of letters, digits, dots, dashes and underscores, and must not end "
+                         f"in {', '.join(OWN)}.")
     return items
 
 
@@ -94,14 +92,14 @@ def choose(args, seen: set[str]) -> list[dict]:
 def cmd_run(args) -> None:
     checker.require_pin()
     folder = batch_folder(args.batch)
-    before = submit.load(folder / "batch.json")
-    if before and before["model"] != args.model:
-        raise SystemExit(f"The batch {args.batch} was started with {before['model']}. Use another name for {args.model}.")
-    try:
-        model = DeepSeek(args.model, max_usd=args.max_usd, ledger=folder / "calls.jsonl")
-    except ModelError as error:
-        raise SystemExit(str(error))
-    with alone(folder):
+    with alone(folder):  # before the money already spent is read, as another run may be adding to it
+        before = submit.load(folder / "batch.json")
+        if before and before["model"] != args.model:
+            raise SystemExit(f"The batch {args.batch} was started with {before['model']}. Use another name for {args.model}.")
+        try:
+            model = DeepSeek(args.model, max_usd=args.max_usd, ledger=folder / "calls.jsonl")
+        except ModelError as error:
+            raise SystemExit(str(error))
         run(args, folder, model)
         cmd_report(args)
 
@@ -154,7 +152,7 @@ def cmd_decide(args) -> None:
     folder = existing(args.batch)
     with alone(folder):
         submit.decide(folder, args.ids, args.decision, args.by, getattr(args, "why", ""))
-        write(folder / "review.md", submit.review_page(folder))
+        submit.mark_review(folder)
     print(f"{args.decision}: {', '.join(args.ids)}")
 
 

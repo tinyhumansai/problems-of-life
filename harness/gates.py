@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import decimal
 import re
 import unicodedata
 from fractions import Fraction
@@ -66,8 +67,8 @@ def yes(value) -> bool:
 
 
 def text_of(value) -> str:
-    if isinstance(value, float):  # 2.5e8 in JSON: write it out
-        return f"{value:f}".rstrip("0").rstrip(".") if 1e-4 < abs(value) < 1e15 else repr(value)
+    if isinstance(value, float):  # 2.5e8 in JSON: write it out, with every digit it has
+        return format(decimal.Decimal(repr(value)), "f").removesuffix(".0") if 1e-4 < abs(value) < 1e15 else repr(value)
     return repair(str(value)).strip() if isinstance(value, (str, int)) and not isinstance(value, bool) else ""
 
 
@@ -86,13 +87,22 @@ def tidy(claim: dict) -> dict:
             "quantities": rows}
 
 
+# A number as a text has it, with its sign, its thousands and its power of ten. A lone exponent counts as one too.
+WHOLE = re.compile(r"(?:(?<!\d)-)?\d+(?:[.,]\d+)*(?:\^[+-]?\d+| ?x ?10 ?\^ ?[+-]?\d+|[eE][+-]?\d+)?|\^[+-]?\d+")
+
+
 def has_number(written: str, quote: str) -> bool:
-    """Whether the quote has this number, and not a longer one it is part of: 400 is not in 1,400, 8 is not in 10^8, and 5 is
-    not in -5 (it is in 1-5)."""
+    """Whether the quote has this number, and not only a part of another: 400 is not in 1,400, 3 and 8 are not in 3e8, and 5
+    is not in -5 (it is in 1-5)."""
     for gap in ("", " "):
-        number = plain(written, gap).strip()
-        if re.search(r"\d", number) and re.search(rf"(?<![\d.,^])(?<!(?<!\d)-){re.escape(number)}(?![.,]?\d)", plain(quote, gap)):
-            return True
+        number, text = plain(written, gap).strip(), plain(quote, gap)
+        if not re.search(r"\d", number):
+            return False
+        inside = [(m.start(), m.end()) for m in WHOLE.finditer(text)]
+        for m in re.finditer(f"(?={re.escape(number)})", text):
+            start, end = m.start(), m.start() + len(number)
+            if not any(a < start < b or a < end < b for a, b in inside):
+                return True
     return False
 
 

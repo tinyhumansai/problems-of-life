@@ -129,7 +129,7 @@ class Pipeline(Folder):
         self.assertEqual((first["source"], second["source"]), (URL, None))
         file.write_text(json.dumps([{"title": "New", "body": "y"}, {"title": "T", "body": f"See {URL}"}]))
         self.assertEqual(read_statements(file)[1]["key"], first["key"])  # a key does not depend on the place in the file
-        for bad in ([{"title": "T"}], {"a": 1}, [{"title": "T", "body": "b", "key": "../../x"}], [{"title": "T", "body": "b", "key": "k"}] * 2):
+        for bad in ([{"title": "T", "body": "b", "key": "batch.json"}], [{"title": "T"}], {"a": 1}, [{"title": "T", "body": "b", "key": "../../x"}], [{"title": "T", "body": "b", "key": "k"}] * 2):
             file.write_text(json.dumps(bad))
             with self.assertRaises(SystemExit):
                 read_statements(file)
@@ -151,7 +151,7 @@ class Pipeline(Folder):
         with mock.patch.object(papers, "confirm_link", return_value={"url": URL, "title": "A thin sail"}):
             [r] = batch.statement(item)
         self.assertEqual(r["status"], "ready", r.get("reason"))
-        self.assertIn("A thin sail", submit.review_page(self.folder))
+        self.assertIn("A thin sail", submit.make_review(self.folder).read_text())
         [r] = batch.statement({"key": "s2", "title": "No source", "body": "x", "source": source_in("en.wikipedia.org/wiki/Sail")})
         self.assertEqual(r["status"], "no_source")
 
@@ -188,6 +188,21 @@ class Pipeline(Folder):
         self.assertEqual([r["status"] for r in report.results(self.folder)], ["ready"])  # the old error is gone
         self.assertEqual(self.run_once()[0], [])
         self.assertEqual([r["status"] for r in report.results(self.folder)], ["ready"])
+
+    def test_a_paper_that_was_broken_off_goes_on_with_its_other_claims(self):
+        other = {**CLAIM, "title": "Is the push of a laser on a black sail half of the push on a mirror?"}
+        source = {"doi": "10.1000/sail", "url": URL, "registry": "Crossref", "publisher": None}
+
+        def go(*replies):
+            batch = Batch(self.folder, FakeModel(*replies), claims=2)
+            with mock.patch.object(papers, "confirm_doi", return_value=source), mock.patch.object(papers, "read", return_value=TEXT):
+                return [r["status"] for r in batch.run([PAPER], batch.paper, say=lambda *_: None)], [s for s, _ in batch.model.asked]
+        self.assertEqual(go({"claims": [CLAIM, other]}, DRAFT, GOOD, deepseek.Stop("interrupted."))[0], ["ready", "error"])
+        self.assertEqual(finished(self.folder), set())
+        first = (self.folder / "2606.20149/p1.result.json").read_bytes()
+        self.assertEqual(go(DRAFT, GOOD), (["ready"], ["write", "judge"]))  # the claims are not paid for again
+        self.assertEqual(finished(self.folder), {"2606.20149"})
+        self.assertEqual((self.folder / "2606.20149/p1.result.json").read_bytes(), first)
 
     def test_a_stop_ends_the_batch_and_is_no_mark_against_the_model(self):
         [r], batch = self.run_once({"claims": [CLAIM]}, DRAFT, deepseek.Stop("HTTP 402"))
@@ -299,7 +314,7 @@ class Approval(Folder):
 
         def unreachable(*_):
             raise RuntimeError("offline")
-        self.assertIn("could not be asked", self.submit(find=unreachable))
+        self.assertIn("is not clear: offline", self.submit(find=unreachable))
         self.assertIn("--go asks the site", self.submit(go=False))
         self.assertEqual(self.sent, [])
         self.assertIn("had arrived, as c-aaaaaaaaaaaa", self.submit(find=lambda *_: "c-aaaaaaaaaaaa"))
@@ -334,6 +349,78 @@ class Approval(Folder):
         self.submit()
         self.assertEqual([s[0] for s in self.sent], ["propose", "formalize", "formalize"])
 
+    def test_another_yes_does_not_pass_off_a_change_as_read(self):
+        submit.make_review(self.folder)
+        write(self.folder / self.name / "scope.txt", "Another scope.")
+        submit.mark_review(self.folder)
+        with self.assertRaises(SystemExit):
+            submit.decide(self.folder, [self.name], "approved", "someone")
+
+    def test_pol_gets_the_approved_copy_and_a_recovered_send_counts_for_what_was_sent(self):
+        self.approve()
+        self.submit()
+        self.status = "approved"
+        program = self.folder / self.name / "problem.totum.py"
+        first = program.read_text()
+        self.submit(fail="Could not send. It may not have arrived")
+        write(program, first.replace("it does not cover", "it leaves out").replace("It does not cover", "It leaves out"))
+        self.approve()  # another program, before what became of the first is known
+
+        def find(attempt, files):
+            self.assertEqual((files["problem.totum.py"], attempt["step"]), (first, "formalize"))
+            return attempt["proposal"]
+        self.assertIn("had arrived", self.submit(find=find))
+        self.assertEqual(len(self.sent), 1)
+        self.submit()
+        self.assertEqual([s[0] for s in self.sent], ["propose", "formalize"])  # the new program is sent too
+        self.assertEqual(Path(self.sent[1][2]).read_text(), program.read_text())
+        self.assertNotEqual(Path(self.sent[1][2]), program)
+
+    def test_an_imported_proposal_must_have_the_text_that_was_read(self):
+        result = self.folder / f"{self.name}.result.json"
+        row = json.loads(result.read_text())
+        write(result, {**row, "proposal": "c-0123456789ab"})
+        self.approve()
+        body = (self.folder / self.name / "proposal.md").read_text()
+        for there, words in (({"title": row["title"], "body": "Another text."}, "not the one the site has"), ({"title": row["title"], "body": body}, "formalize sent")):
+            said = []
+            submit.submit(self.folder, "m", go=True, pol=lambda step: "Sent.", look=lambda _, t=there: {"status": "approved", **t}, say=said.append)
+            self.assertIn(words, said[0])
+
+    def test_what_became_of_a_send_goes_by_its_content(self):
+        pol, now = checker.pol(), "2026-12-29T12:00:00+00:00"
+        there = {"title": "A title", "body": "The text."}
+        attempt = {"step": "propose", "at": now, "title": "A title", "topic": "physics", "text": submit.text_print("A title", "The text.\n"), "proposal": None}
+
+        def row(n, at, title="A title"):
+            return {"id": f"c-{n:012x}", "title": title, "createdAt": at}
+
+        def find(own, look=lambda _: there):
+            with mock.patch.object(pol, "read_own_proposals", return_value=own):
+                return submit.find_sent(attempt, {}, look)
+        soon, old = "2026-12-29T12:00:02.123Z", "2025-12-29T12:00:00Z"
+        self.assertEqual(find([row(1, soon)]), "c-000000000001")
+        self.assertIsNone(find([row(1, old)]))  # last year's problem with the same title
+        self.assertIsNone(find([row(1, soon)], lambda _: {**there, "body": "Another."}))
+        self.assertIsNone(find([row(n, soon, "Other") for n in range(199)] + [row(0, old, "Other")]))
+        for own in (None, [row(n, soon, "Other") for n in range(200)], [{"title": "A title"}]):
+            with self.assertRaises(RuntimeError):
+                find(own)
+        with self.assertRaises(RuntimeError):
+            find([row(1, soon)], mock.Mock(side_effect=OSError("404")))
+
+        files = {"problem.totum.py": "program\n", "scope.txt": "All of it."}
+        attempt = {**attempt, "step": "formalize", "proposal": "c-0123456789ab"}
+        same = {"program": "program", "scope": "All of it.", "topic": "physics", "createdAt": soon}
+
+        def drafts(*rows):
+            with mock.patch.object(pol, "read_own_formalizations", return_value=list(rows)):
+                return submit.find_sent(attempt, files)
+        self.assertEqual(drafts({**same, "program": "other"}, same), "c-0123456789ab")
+        self.assertIsNone(drafts({**same, "program": "other"}))  # a draft from a minute before
+        with self.assertRaises(RuntimeError):
+            drafts({**same, "program": "other", "repaired": True})
+
     def test_a_program_broken_by_hand_cannot_be_approved(self):
         write(self.folder / self.name / "problem.totum.py", PROGRAM.replace("4 * measured_push >", "2 * measured_push >"))
         submit.make_review(self.folder)
@@ -343,7 +430,7 @@ class Approval(Folder):
         self.assertFalse((self.folder / "approvals.json").exists())
 
     def test_the_page_and_the_report_show_the_problem(self):
-        page = submit.review_page(self.folder)
+        page = submit.make_review(self.folder).read_text()
         self.assertIn("not decided", page)
         self.assertIn("lightsail_push_against_light_pressure", page)
         (self.folder / "calls.jsonl").write_text('{"usd": 0.02}\n{"usd": 0.03}\n')
@@ -421,9 +508,11 @@ class Gates(unittest.TestCase):
             self.assertIn(gates.plain(quote), gates.plain(source), quote)
             self.assertTrue(gates.has_number(number, quote), quote)
         for number, quote in (("7.1", "a ray of 7.115 MeV"), ("115", "a ray of 7.115 MeV"), ("9", "90,000 yr"), ("", "90,000 yr"),
-                              ("400", "1,400 K"), ("8", "3\\times 10^{8} W"), ("5", "at \u22125 K")):
+                              ("400", "1,400 K"), ("8", "3\\times 10^{8} W"), ("5", "at \u22125 K"),
+                              ("3", "3e8 W"), ("8", "3e8 W"), ("-8", "3e-8 W"), ("3", "3 \u00d7 10^8 W"), ("10^8", "3\\times 10^{8} W"), ("2", "W m^-2")):
             self.assertFalse(gates.has_number(number, quote), number)
-        for number, quote in (("300", "sample 2 300 K"), ("300", "at 300. 5 samples"), ("5", "from 1 to 5 K"), ("5", "of 1-5 K")):
+        for number, quote in (("300", "sample 2 300 K"), ("300", "at 300. 5 samples"), ("5", "from 1 to 5 K"), ("5", "of 1-5 K"),
+                              ("3e8", "3e8 W"), ("3", "3 eV"), ("300", "200, 300 K"), ("5.5 \u00b1 0.2", "5.5 \u00b1 0.2 K")):
             self.assertTrue(gates.has_number(number, quote), quote)
         for wrong, right in (("0.3 W", "0.3 \\mu W"), ("0.3 MW", "0.3 mW"), ("7 MeV from", "7 MeV \\gamma from")):
             self.assertNotIn(gates.plain(wrong), gates.plain(right))
@@ -435,7 +524,7 @@ class Gates(unittest.TestCase):
                          [1400, 250_000_000, -3, None, None, None, None])
         self.assertEqual([laws.is_unit(u) for u in ("kg m^-2", "", "1", "Da", "Msun", "km^999999999")],
                          [True, True, True, False, False, False])
-        self.assertEqual(gates.text_of(2.5e8), "250000000")
+        self.assertEqual([gates.text_of(x) for x in (2.5e8, 7.1152219, 0.00012345678, 3.0, 1200.0)], ["250000000", "7.1152219", "0.00012345678", "3", "1200"])
 
     def test_comments_and_source(self):
         self.assertEqual(gates.program_faults(PROGRAM, URL), [])
@@ -487,6 +576,12 @@ class Sources(unittest.TestCase):
         self.assertEqual(source_in("https://arxiv.org/abs/hep-th/9901001v2"), "https://doi.org/10.48550/arXiv.hep-th/9901001")
         self.assertIsNone(source_in("https://en.wikipedia.org/wiki/Sail"))
 
+    def test_the_site_is_the_one_that_pol_sends_to(self):
+        asked = []
+        with mock.patch.dict(os.environ, POL_API="http://127.0.0.1:8765/"):
+            site.proposal("c-0123456789ab", lambda url: asked.append(url) or "{}")
+        self.assertEqual(asked, ["http://127.0.0.1:8765/api/problems/proposed/c-0123456789ab"])
+
     def test_titles_stop_when_a_list_pays_no_attention_to_offset(self):
         page = json.dumps({"problems": [{"id": f"p{n}", "title": f"T{n}"} for n in range(300)]})
         self.assertEqual(len(site.titles(lambda url: page)), 300)
@@ -509,6 +604,12 @@ class Money(Folder):
         ledger.write_text('{"usd": 0.5}\n{"usd": 0.')
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual([c["usd"] for c in deepseek.read_ledger(ledger)], [0.5])
+            with mock.patch.dict(os.environ, DEEPSEEK_API_KEY="k"):
+                model = deepseek.DeepSeek(ledger=ledger)
+            reply = {"choices": [{"message": {"content": "{}"}}], "usage": self.USAGE}
+            with mock.patch.object(model, "_post", return_value=reply):
+                model.ask([], stage="find")
+            self.assertEqual(len(deepseek.read_ledger(ledger)), 2)  # the new line does not hang on the broken one
 
     def test_cost_at_both_rates(self):
         night, peak = datetime.datetime(2026, 12, 29, 18), datetime.datetime(2026, 12, 29, 7)

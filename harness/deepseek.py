@@ -129,8 +129,9 @@ class DeepSeek:
                 self.spent += dollars
                 if self.ledger is not None:
                     self.ledger.parent.mkdir(parents=True, exist_ok=True)
-                    with self.ledger.open("a", encoding="utf-8") as out:
-                        out.write(json.dumps(records[-1]) + "\n")
+                    whole = not self.ledger.exists() or self.ledger.read_bytes()[-1:] in (b"", b"\n")
+                    with self.ledger.open("a", encoding="utf-8") as out:  # never on the end of a line that was cut off
+                        out.write(("" if whole else "\n") + json.dumps(records[-1]) + "\n")
             try:
                 found = json.loads(text)
             except json.JSONDecodeError:

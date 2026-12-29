@@ -78,8 +78,8 @@ model or the harness broke off: tried again on the next run, and not counted in 
    approve it again, and `submit --go` sends the new one.
 
 A yes is for the exact files that `review.md` showed. If one changes, it needs a new page and a new yes, and the checker runs
-again before that yes is recorded. A problem without a yes is never sent, and none is sent twice: when a reply is lost, the next run first asks the
-site what it has. `pol setup` decides whose name and signature the problems carry.
+again before that yes is recorded. A problem without a yes is never sent, and none is sent twice: when a reply is lost, the next run first looks
+on the site for exactly what was sent, and holds the problem back when it cannot tell. `pol setup` decides whose name and signature the problems carry.
 
 ## The model
 

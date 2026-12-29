@@ -76,9 +76,13 @@ class Batch:
             return other
 
     def paper(self, paper: dict) -> list[dict]:
-        """Every problem of one paper. Always returns at least one result, and saves each."""
+        """Every problem of one paper, each saved. A paper that was broken off goes on with the claims it had: `kept` names
+        the parts that have a result, and those stay as they are."""
         began, calls = time.monotonic(), []
-        root = self.folder / paper["key"]
+        root, kept = self.folder / paper["key"], paper.get("kept") or ()
+        resumed = "kept" in paper and (root / "claims.json").exists()
+        if "paper" in kept:
+            return []
 
         def done(status: str, **more) -> dict:
             result = {"key": paper["key"], "status": status, "field": paper["field"], "paper": paper["title"],
@@ -90,14 +94,18 @@ class Batch:
 
         try:
             paper = {**paper, "source": papers.confirm_doi(paper)}
-            text = papers.read(paper)
-            write(root / "paper.json", {**paper, "characters": len(text)})
-            write(root / "paper.txt", text)
-            found, _, records = self.model.ask([
-                {"role": "system", "content": prompts.find_system(self.claims)},
-                {"role": "user", "content": f"The paper: {paper['title']}\n\n" + prompts.block("paper", text)}], stage="find")
-            calls += records
-            write(root / "claims.json", found)
+            if resumed:
+                text = (root / "paper.txt").read_text(encoding="utf-8")
+                found = json.loads((root / "claims.json").read_text(encoding="utf-8"))
+            else:
+                text = papers.read(paper)
+                write(root / "paper.json", {**{k: v for k, v in paper.items() if k != "kept"}, "characters": len(text)})
+                write(root / "paper.txt", text)
+                found, _, records = self.model.ask([
+                    {"role": "system", "content": prompts.find_system(self.claims)},
+                    {"role": "user", "content": f"The paper: {paper['title']}\n\n" + prompts.block("paper", text)}], stage="find")
+                calls += records
+                write(root / "claims.json", found)
             claims = found["claims"] if isinstance(found.get("claims"), list) else [found.get("claims")]
             claims = [gates.tidy(c) for c in claims if isinstance(c, dict)][:self.claims]
             if not claims:
@@ -110,6 +118,8 @@ class Batch:
         results = []
         for n, claim in enumerate(claims, 1):
             part = f"p{n}"
+            if part in kept:
+                continue
             faults, body = gates.claim_faults(claim, text), proposal_text(claim, paper)
             try:
                 checker.pol().problem_content(claim["title"], body, claim["tags"])  # the site's own limits
@@ -129,9 +139,9 @@ class Batch:
     def statement(self, item: dict) -> list[dict]:
         """A problem that already has its text, such as an approved proposal: only write its program."""
         began, calls = time.monotonic(), []
-        root = self.folder / item["key"]
-
-        source = {"url": item.get("source")}
+        root, source = self.folder / item["key"], {"url": item.get("source")}
+        if "p1" in (item.get("kept") or ()):
+            return []
 
         def done(status: str, **more) -> dict:
             result = {"key": item["key"], "status": status, "field": item.get("field", "statement"), "proposal": item.get("proposal"),
@@ -237,10 +247,17 @@ class Batch:
         def one(item):
             if self.stopped:
                 return None
-            for old in (self.folder / item["key"]).glob("*.result.json"):  # a source that ended in an error starts again
-                old.unlink()
+            root, kept = self.folder / item["key"], set()
+            for old in root.glob("*.result.json"):  # what ended in an error is done again, and the rest stays
+                if json.loads(old.read_text(encoding="utf-8"))["status"] == "error":
+                    old.unlink()
+                else:
+                    kept.add(old.name.split(".")[0])
             try:
-                return work(item)
+                found = work({**item, "kept": sorted(kept)})
+                if not any(r["status"] == "error" for r in found):
+                    write(root / "finished.json", {"parts": sorted(kept | {r.get("part", "paper") for r in found})})
+                return found
             except Stop as error:
                 self.stopped = str(error)
                 return None
