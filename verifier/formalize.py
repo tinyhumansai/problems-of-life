@@ -1872,14 +1872,18 @@ def goal_laws(laws, tree, theorem):
 
 
 def require_no_module_reached(tree):
-    """A stated goal reaches no module but the ones it imports: from totum only its words (`*`, or names in
-    totum.__all__), no name that is a module (from fractions import sys), and no module that an imported module holds
-    (fractions.sys, totum.cli). The goal's run records what it did (run_goal_child) in the process that runs the
-    program, so the program must not reach the modules that record is written with."""
+    """A stated goal holds no module: it imports names (from fractions import Fraction), never a module (import
+    fractions, from fractions import sys), and from totum only its words (`*`, or names in totum.__all__). So no name,
+    alias or container of the program holds a module, and none reaches sys through one. None of the names it may import
+    holds a module either (test_no_word_a_stated_goal_imports_holds_a_module). The goal's run records what it did
+    (run_goal_child) in the process that runs the program, so the program must not reach the modules that record is
+    written with."""
     allowed = {name: importlib.import_module(name) for name in STATED_MODULES | {"totum"}}
-    imported = {}
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
+        if isinstance(node, ast.Import):
+            require(False, f"Line {node.lineno}: import what you need by name (from fractions import Fraction), "
+                    "not a whole module: a stated goal holds no module.")
+        elif isinstance(node, ast.ImportFrom):
             for one in node.names:
                 if one.name == "*":
                     continue
@@ -1887,13 +1891,6 @@ def require_no_module_reached(tree):
                         f"Line {node.lineno}: from totum, import its words (from totum import *), not {one.name}.")
                 require(not inspect.ismodule(getattr(allowed[node.module], one.name, None)),
                         f"Line {node.lineno}: {one.name} is a module, which a stated goal does not import.")
-        elif isinstance(node, ast.Import):
-            for one in node.names:
-                imported[(one.asname or one.name).split(".")[0]] = allowed[one.name.split(".")[0]]
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in imported:
-            require(not inspect.ismodule(getattr(imported[node.value.id], node.attr, None)),
-                    f"Line {node.lineno}: {node.value.id}.{node.attr} is a module, which a stated goal does not reach.")
 
 
 def check_stated(program, topic, seconds=STATED_SECONDS):

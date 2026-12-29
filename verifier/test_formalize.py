@@ -1,4 +1,5 @@
 import ast
+import inspect
 import io
 import json
 import random
@@ -2620,6 +2621,25 @@ class StatedGoals(unittest.TestCase):
             with self.subTest(why=why):
                 self.assertEqual(accept(program, "physics")["library"], ["mechanics.momentum"])
 
+    def test_no_word_a_stated_goal_imports_holds_a_module(self):
+        """require_no_module_reached leaves a stated goal the names it may import: totum's words and the public names of
+        STATED_MODULES. None of them holds a module, so none is a way to sys; a new totum or Python that adds one fails
+        here first."""
+        import importlib
+        sources = {name: importlib.import_module(name) for name in formalize.STATED_MODULES}
+        words = [(f"totum.{name}", getattr(totum, name)) for name in totum.__all__]
+        words += [(f"{module}.{name}", getattr(source, name)) for module, source in sources.items() for name in dir(source)
+                  if not name.startswith("_") and not inspect.ismodule(getattr(source, name))]
+        def held(value, attribute):
+            try:
+                return getattr(value, attribute)
+            except Exception:  # a word's property may refuse to be read on its own (a bond's sides): no module there
+                return None
+
+        holding = [f"{where}.{attribute}" for where, value in words for attribute in dir(value)
+                   if not attribute.startswith("_") and inspect.ismodule(held(value, attribute))]
+        self.assertEqual(holding, [])
+
     def test_a_stated_goal_reaches_no_module(self):
         """The goal's run records its laws and examples in the process that runs the program (run_goal_child), so the
         program reaches no module that the record is written with: CodeRabbit on #157 swapped cli.json.dumps."""
@@ -2631,7 +2651,14 @@ class StatedGoals(unittest.TestCase):
             "a module an allowed module holds": (law.replace("from totum import *", "from totum import *\nfrom fractions import sys"),
                                                  "sys is a module"),
             "a module reached through one": (law.replace("from totum import *", "from totum import *\nimport fractions")
-                                             + "\nfractions.sys.modules['json'].dumps = len\n", "fractions.sys is a module"),
+                                             + "\nfractions.sys.modules['json'].dumps = len\n", "not a whole module"),
+            # CodeRabbit on #157: a name that holds the module, by assignment.
+            "a module held by an alias": (law.replace("from totum import *", "from totum import *\nimport fractions")
+                                          + "\nalias = fractions\n"
+                                          "alias.sys.modules['json'].encoder.JSONEncoder.encode = lambda self, o: '{}'\n",
+                                          "not a whole module"),
+            "even a module that holds none": (law.replace("from totum import *", "from totum import *\nimport math"),
+                                              "not a whole module"),
         }
         for why, (program, words) in refused.items():
             with self.subTest(why=why):
