@@ -26,11 +26,27 @@ function onScreen(spot: Spot, scroller: HTMLElement): boolean {
 }
 
 /**
+ * The spot moved to just outside the edge of what a reader sees, when it was further out: a card whose
+ * old place was scrolled away (the column's bottom, below the window) flies in from that edge instead of
+ * from thousands of pixels off, or not at all.
+ */
+function toView(spot: Spot, scroller: HTMLElement): Spot {
+  const rootTop = scroller.getBoundingClientRect().top;
+  let { x, y } = spot;
+  if (rootTop + y > window.innerHeight) y = window.innerHeight - rootTop;
+  else if (rootTop + y + spot.height < 0) y = -rootTop - spot.height;
+  if (x > scroller.scrollLeft + scroller.clientWidth) x = scroller.scrollLeft + scroller.clientWidth;
+  else if (x + spot.width < scroller.scrollLeft) x = scroller.scrollLeft - spot.width;
+  return { ...spot, x, y };
+}
+
+/**
  * Moves the board's cards when a new answer changes it (FLIP). Each render it notes where every card sits;
  * when `version` (the board on screen) changed since the last render, each card that sat elsewhere before
  * is drawn back there and played to its new place: across columns when its stage changed, a short slide
- * when its column only made room. A card whose old place was out of sight just appears, with its
- * arrival ring. Nothing moves under reduced motion, and a render for any other reason (the search, the
+ * when its column only made room. A card whose old place was out of sight flies in from the edge of the
+ * view; one whose old and new places are both out of sight just appears, with its arrival ring. Nothing
+ * moves under reduced motion, and a render for any other reason (the search, the
  * clock) only notes the places. The scroller must be the cards' offset parent (position: relative).
  */
 export function useCardMotion(scroller: RefObject<HTMLElement | null>, version: unknown, reduced: boolean) {
@@ -55,13 +71,17 @@ export function useCardMotion(scroller: RefObject<HTMLElement | null>, version: 
       const key = card.dataset.card!;
       const was = earlierKey(key, before, now);
       if (!was || typeof card.animate !== "function") continue;
-      const from = previous.spots.get(was)!;
+      let from = previous.spots.get(was)!;
       const to = spots.get(key)!;
+      const travel = from.column !== to.column;
+      if (travel) {
+        // Travel when either end is in sight; from out of sight, start at the edge of the view.
+        if (!onScreen(from, root) && !onScreen(to, root)) continue;
+        from = toView(from, root);
+      }
       const dx = from.x - to.x;
       const dy = from.y - to.y;
       if (!dx && !dy) continue;
-      const travel = from.column !== to.column;
-      if (travel && !onScreen(from, root)) continue;
       running.current.get(key)?.cancel();
       if (travel) card.dataset.travelling = "";
       const animation = card.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "translate(0px, 0px)" }], {

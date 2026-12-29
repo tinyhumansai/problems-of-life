@@ -84,6 +84,30 @@ describe("Board motion", () => {
     expect(container.querySelector('section[data-column="not_proved"] li[data-card="answer:a1"]')).not.toBeNull();
   });
 
+  // Found in the browser on 2026-12-28: the card that moves is often the oldest, at the bottom of a long
+  // column and below the window, and it used to skip the journey and just appear.
+  it("flies a card in from the bottom edge of the window when its old place was scrolled away below", async () => {
+    stubReducedMotion(false);
+    vi.stubGlobal("innerHeight", 800);
+    const waiting = Array.from({ length: 9 }, (_, i) => card(`answer:w${i}`));
+    await show(board(column("checking", [...waiting, answer]), column("not_proved", [])));
+    await poll(board(column("checking", waiting), column("not_proved", [answer])));
+    const [[frames, options]] = played("answer:a1");
+    // It sat at row 10 (y 1,800); it starts at the window's bottom edge (800) in its old column instead.
+    expect(frames[0].transform).toBe("translate(-320px, 800px)");
+    expect(options.duration).toBe(travelMs);
+  });
+
+  it("does not move a card whose old and new places are both out of sight", async () => {
+    stubReducedMotion(false);
+    vi.stubGlobal("innerHeight", 800);
+    const filler = (prefix: string) => Array.from({ length: 9 }, (_, i) => card(`answer:${prefix}${i}`));
+    const [before, after] = [filler("b"), filler("n")];
+    await show(board(column("checking", [...before, answer]), column("not_proved", after)));
+    await poll(board(column("checking", before), column("not_proved", [...after, answer])));
+    expect(played("answer:a1").filter(([, o]) => o.duration === travelMs)).toEqual([]);
+  });
+
   it("moves a proposal that was published across as its problem", async () => {
     stubReducedMotion(false);
     await show(board(column("stating", [card("proposal:c-1", "Why is the sky blue")]), column("open", [kepler])));
