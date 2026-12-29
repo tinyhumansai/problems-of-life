@@ -24,6 +24,11 @@ from pathlib import Path
 new, commit, python = sys.argv[1:4]
 assert re.fullmatch(r"\d+\.\d+\.\d+", new) and re.fullmatch(r"[0-9a-f]{40}", commit), "give a version and a full commit"
 old = Path("verifier/totum-version.txt").read_text(encoding="utf-8").strip()
+# The pinned commit, which two doc lines name by its first 7 characters as the one their summary was made at.
+old_commit = Path("verifier/totum.txt").read_text(encoding="utf-8").strip().rsplit("@", 1)[-1][:7]
+for name, at in (("docs/reference/totum-capabilities.md", "commit `"), ("docs/reference/what-it-can-check.md", "src/lib` at `")):
+    text = Path(name).read_text(encoding="utf-8")
+    Path(name).write_text(text.replace(at + old_commit + "`", at + commit[:7] + "`"), encoding="utf-8")
 files = subprocess.run(["git", "grep", "-lF", old, "--", ":!docs/projects", ":!contracts", ":!*package-lock.json",
                         ":!cli/problemsoflife/data", ":!scripts/dev/move-totum-pin.py"],
                        capture_output=True, text=True, check=True).stdout.split()
@@ -68,7 +73,16 @@ before = len(json.loads(Path("cli/problemsoflife/data/totum-pin.json").read_text
 subprocess.run([sys.executable, "cli/build_snapshot.py"], check=True)
 after = len(json.loads(Path("cli/problemsoflife/data/totum-pin.json").read_text(encoding="utf-8"))["library"])
 if before != after:
-    print(f"The library went from {before} to {after} programs. Lines that give the old number:",
+    # "N programs" is the library's size wherever it is said: the README, the docs and the site's text for agents
+    # (en.json, which cli/tests/test_toolkit.py holds to the snapshot).
+    size = re.compile(rf"\b{before} programs\b")
+    found = subprocess.run(["git", "grep", "-lwF", f"{before} programs", "--", ":!docs/projects", ":!contracts",
+                            ":!*lock*", ":!cli/problemsoflife/data"], capture_output=True, text=True).stdout.split()
+    for name in found:
+        text = Path(name).read_text(encoding="utf-8")
+        Path(name).write_text(size.sub(f"{after} programs", text), encoding="utf-8")
+    print(f"The library went from {before} to {after} programs, now said in {', '.join(found) or 'no file'}. Lines that "
+          "give the old number otherwise:",
           subprocess.run(["git", "grep", "-nwF", str(before), "--", ":!docs/projects", ":!contracts", ":!*lock*",
                           ":!*.svg", ":!*.json"], capture_output=True, text=True).stdout, sep="\n")
 print(f"{changed} lines now say {new}. Left as they are, read each one:", *left, sep="\n  ")
