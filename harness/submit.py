@@ -50,7 +50,7 @@ def fingerprint(row: dict, files: dict[str, str]) -> str:
 
 def text_print(title: str, body: str) -> str:
     """The text of a proposal. A program must never go to another text than the one it was approved with."""
-    return hashlib.sha256(" ".join(f"{title}\n{body}".split()).encode()).hexdigest()
+    return hashlib.sha256(f"{title.strip()}\n{body.strip()}".replace("\r\n", "\n").encode()).hexdigest()
 
 
 def make_review(folder: Path) -> Path:
@@ -124,8 +124,10 @@ def when(text) -> datetime.datetime:
 
 
 def find_sent(attempt: dict, files: dict[str, str], look=site.proposal) -> str | None:
-    """What the site has of a send whose reply was lost: the proposal's id, or None when it surely has nothing. It goes by
-    what was sent, never by a title or a time alone. Raises RuntimeError when it cannot tell."""
+    """What the site has of a send whose reply was lost: the proposal's id, or None when it surely has nothing.
+
+    A match is the whole payload as `pol` builds it, sent by this person in this time, so sending it again could only make a
+    second copy. Anything close to it but not the same raises RuntimeError: then a person has to look."""
     pol = checker.pol()
     start = when(attempt["at"]) - datetime.timedelta(minutes=15)  # the two clocks may differ, and pol allows this much
     try:
@@ -133,28 +135,30 @@ def find_sent(attempt: dict, files: dict[str, str], look=site.proposal) -> str |
             own = pol.read_own_proposals()
             if own is None:
                 raise RuntimeError("your proposals could not be read")
+            sent = pol.problem_content(attempt["title"], files["proposal.md"], attempt["tags"])
             for row in own:
                 if when(row["createdAt"]) >= start and str(row.get("title")).strip() == attempt["title"].strip():
                     try:
                         there = look(row["id"])
+                        same = pol.problem_content(there["title"], there["body"].replace("\r\n", "\n"), there.get("tags") or []) == sent
                     except (OSError, ValueError):
-                        raise RuntimeError(f"{row['id']} has the same title and its text cannot be read; see: pol proposals") from None
-                    if text_print(there["title"], there["body"]) == attempt["text"]:
+                        same = False
+                    if same:
                         return row["id"]
+                    raise RuntimeError(f"{row['id']} has the same title, and its text or tags differ or cannot be read; see: pol proposals")
             if len(own) >= 200 and when(own[-1]["createdAt"]) >= start:
                 raise RuntimeError("the site lists only your newest 200 proposals, and this one may be older")
             return None
-        drafts = pol.read_own_formalizations(attempt["proposal"])
-        sent = [files["problem.totum.py"].split(), files["scope.txt"].split(), attempt["topic"]]
-        for d in drafts:
-            if [str(d.get("program")).split(), str(d.get("scope")).split(), d.get("topic")] == sent:
-                return attempt["proposal"]
-        if any(d.get("repaired") and when(d["createdAt"]) >= start for d in drafts):
+        drafts = [d for d in pol.read_own_formalizations(attempt["proposal"]) if when(d["createdAt"]) >= start]
+        sent = (files["problem.totum.py"], files["scope.txt"].strip(), attempt["topic"])
+        if any((str(d.get("program")).replace("\r\n", "\n"), str(d.get("scope")).strip(), d.get("topic")) == sent for d in drafts):
+            return attempt["proposal"]
+        if any(d.get("repaired") for d in drafts):
             raise RuntimeError("the site rewrote a draft that may be this one; see: pol formalizations " + attempt["proposal"])
-        if len(drafts) >= 50 and when(drafts[-1]["createdAt"]) >= start:
+        if len(drafts) >= 50:
             raise RuntimeError("the site lists only your newest 50 drafts, and this one may be older")
         return None
-    except (pol.Failure, ValueError, TypeError, KeyError) as error:
+    except (pol.Failure, ValueError, TypeError, KeyError, AttributeError) as error:
         raise RuntimeError(f"{type(error).__name__}: {error}") from None
 
 
@@ -225,8 +229,8 @@ def submit(folder: Path, model: str, *, go: bool = False, most: int | None = Non
             continue
         for file, content in files.items():
             write(copy / file, content)
-        state["sending"] = {"step": step[0], "at": now(), "proposal": proposal, "title": row["title"], "topic": row["topic"],
-                            "text": text, "sha256": yes["sha256"]}
+        state["sending"] = {"step": step[0], "at": now(), "proposal": proposal, "title": row["title"], "tags": row.get("tags") or [],
+                            "topic": row["topic"], "text": text, "sha256": yes["sha256"]}
         write(path, sent)
         try:
             output = pol(step)

@@ -387,37 +387,41 @@ class Approval(Folder):
             submit.submit(self.folder, "m", go=True, pol=lambda step: "Sent.", look=lambda _, t=there: {"status": "approved", **t}, say=said.append)
             self.assertIn(words, said[0])
 
-    def test_what_became_of_a_send_goes_by_its_content(self):
+    def test_what_became_of_a_send_goes_by_its_whole_payload(self):
         pol, now = checker.pol(), "2026-12-29T12:00:00+00:00"
-        there = {"title": "A title", "body": "The text."}
-        attempt = {"step": "propose", "at": now, "title": "A title", "topic": "physics", "text": submit.text_print("A title", "The text.\n"), "proposal": None}
+        body = "The claim to check:\n\n    if it holds, it holds for every sail."
+        there = {"title": "Does it hold?", "body": body, "tags": ["optics", "sail"]}
+        attempt = {"step": "propose", "at": now, "title": "Does it hold?", "tags": ["optics", "sail"], "topic": "physics", "proposal": None}
 
-        def row(n, at, title="A title"):
+        def row(n, at, title="Does it hold?"):
             return {"id": f"c-{n:012x}", "title": title, "createdAt": at}
 
         def find(own, look=lambda _: there):
             with mock.patch.object(pol, "read_own_proposals", return_value=own):
-                return submit.find_sent(attempt, {}, look)
+                return submit.find_sent(attempt, {"proposal.md": body + "\n"}, look)
         soon, old = "2026-12-29T12:00:02.123Z", "2025-12-29T12:00:00Z"
         self.assertEqual(find([row(1, soon)]), "c-000000000001")
         self.assertIsNone(find([row(1, old)]))  # last year's problem with the same title
-        self.assertIsNone(find([row(1, soon)], lambda _: {**there, "body": "Another."}))
         self.assertIsNone(find([row(n, soon, "Other") for n in range(199)] + [row(0, old, "Other")]))
-        for own in (None, [row(n, soon, "Other") for n in range(200)], [{"title": "A title"}]):
+        for own in (None, [row(n, soon, "Other") for n in range(200)], [{"title": "Does it hold?"}]):
             with self.assertRaises(RuntimeError):
                 find(own)
+        for close in ({**there, "body": body.replace("    if", "if")}, {**there, "tags": ["optics"]}, {**there, "body": "Another."}):
+            with self.assertRaises(RuntimeError):  # not clearly the same, and not clearly another
+                find([row(1, soon)], lambda _, c=close: c)
         with self.assertRaises(RuntimeError):
             find([row(1, soon)], mock.Mock(side_effect=OSError("404")))
 
-        files = {"problem.totum.py": "program\n", "scope.txt": "All of it."}
+        files = {"problem.totum.py": "def goal():\n    return 1\n", "scope.txt": "All of it.\n"}
         attempt = {**attempt, "step": "formalize", "proposal": "c-0123456789ab"}
-        same = {"program": "program", "scope": "All of it.", "topic": "physics", "createdAt": soon}
+        same = {"program": files["problem.totum.py"], "scope": "All of it.", "topic": "physics", "createdAt": soon}
 
         def drafts(*rows):
             with mock.patch.object(pol, "read_own_formalizations", return_value=list(rows)):
                 return submit.find_sent(attempt, files)
         self.assertEqual(drafts({**same, "program": "other"}, same), "c-0123456789ab")
-        self.assertIsNone(drafts({**same, "program": "other"}))  # a draft from a minute before
+        for other in ({**same, "program": "other"}, {**same, "program": "def goal():\n  return 1\n"}, {**same, "topic": "astronomy"}, {**same, "createdAt": old}):
+            self.assertIsNone(drafts(other))
         with self.assertRaises(RuntimeError):
             drafts({**same, "program": "other", "repaired": True})
 
