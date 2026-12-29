@@ -7,6 +7,7 @@ import io
 import json
 import os
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -16,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from harness import checker, deepseek, gates, laws, papers, prompts, report, site, submit
-from harness.__main__ import claims_of, finished, read_statements
+from harness.__main__ import claims_of, finished, main, read_statements
 from harness.pipeline import Batch, source_in, write
 
 LIGHTSAIL = (Path(prompts.HERE) / "examples/lightsail.totum.py").read_text()
@@ -366,6 +367,31 @@ class Approval(Folder):
         with self.assertRaises(SystemExit):
             submit.decide(self.folder, [self.name], "approved", "someone")
 
+    def test_a_stop_right_after_the_page_is_written_leaves_no_older_page_to_say_yes_to(self):
+        submit.make_review(self.folder)
+        scope = self.folder / self.name / "scope.txt"
+        first = scope.read_text()
+        write(scope, "Another scope.")
+
+        def write_then_stop(path, data):
+            write(path, data)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(submit, "write", write_then_stop), self.assertRaises(KeyboardInterrupt):
+            submit.make_review(self.folder)
+        self.assertIn("Another scope.", (self.folder / "review.md").read_text())
+        write(scope, first)
+        with self.assertRaises(SystemExit):
+            submit.decide(self.folder, [self.name], "approved", "someone")
+
+    def test_a_page_without_its_last_line_shows_nothing(self):
+        page = submit.make_review(self.folder)
+        whole = page.read_text()
+        self.assertEqual(list(submit.shown_in(self.folder)), [self.name])
+        for broken in ("", whole.replace("<!-- shown: {", "<!-- shown: {{"), whole[:whole.index("<!-- shown: ")], whole + "A note.\n"):
+            write(page, broken)
+            self.assertEqual(submit.shown_in(self.folder), {}, broken[-80:])
+
     def test_a_change_while_the_page_is_redrawn_is_not_passed_off_as_read(self):
         submit.make_review(self.folder)
         read = submit.read_files
@@ -536,6 +562,27 @@ class Checker(unittest.TestCase):
         self.assertGreater(len(laws.names()), 100)
         for name in laws.names():
             self.assertIn(f"- {name}", laws.sheet())
+
+
+class Options(unittest.TestCase):
+    def test_a_number_out_of_range_is_refused_before_anything_runs(self):
+        def ran(*words):
+            with mock.patch.object(sys, "argv", ["harness", *words]), contextlib.redirect_stderr(io.StringIO()), \
+                    mock.patch("harness.__main__.cmd_run") as run, mock.patch("harness.__main__.cmd_submit") as send:
+                try:
+                    main()
+                except SystemExit as stop:
+                    self.assertEqual(stop.code, 2)
+            return run.called or send.called
+
+        for option in ("--papers", "--claims", "--workers", "--max-usd"):
+            self.assertTrue(ran("run", "b", option, "1"), option)
+        for option, value in (("--papers", "0"), ("--claims", "0"), ("--claims", "-1"), ("--claims", "x"), ("--workers", "0"),
+                              ("--start", "-1"), ("--max-usd", "-1"), ("--max-usd", "nan"), ("--max-usd", "inf")):
+            self.assertFalse(ran("run", "b", f"{option}={value}"), f"{option} {value}")
+        self.assertTrue(ran("run", "b", "--start", "0", "--max-usd", "0"))
+        self.assertTrue(ran("submit", "b", "--most", "1"))
+        self.assertFalse(ran("submit", "b", "--most", "0"))
 
 
 class Gates(unittest.TestCase):

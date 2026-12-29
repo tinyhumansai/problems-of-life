@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -73,18 +74,30 @@ def snapshot(folder: Path) -> tuple[dict[str, dict], dict[str, dict[str, str]]]:
 
 
 def make_review(folder: Path, taken=None) -> Path:
-    """Write review.md, and remember exactly which files it shows: a yes counts for those only."""
+    """Write review.md. Its last line says exactly which files it shows, as a yes counts for those only. It is in the page and
+    not in a file of its own, so that the two can never be of different moments."""
     rows, files = taken or snapshot(folder)
-    write(folder / "review.md", review_page(folder, rows, files))
-    write(folder / "reviewed.json", {name: fingerprint(row, files[name]) for name, row in rows.items()})
+    prints = json.dumps({name: fingerprint(row, files[name]) for name, row in rows.items()})
+    write(folder / "review.md", f"{review_page(folder, rows, files)}\n<!-- shown: {prints} -->\n")
     return folder / "review.md"
+
+
+def shown_in(folder: Path) -> dict[str, str]:
+    """The fingerprint of each problem as review.md shows it. Nothing counts as shown when there is no page or its last line is gone."""
+    page = folder / "review.md"
+    last = page.read_text(encoding="utf-8", errors="replace").rstrip().rsplit("\n", 1)[-1] if page.exists() else ""
+    line = re.fullmatch(r"<!-- shown: (\{.*\}) -->", last)
+    try:
+        return json.loads(line[1]) if line else {}
+    except ValueError:
+        return {}
 
 
 def mark_review(folder: Path) -> None:
     """Put new decisions on the page. When a file changed since the page was made it stays as it is: redrawing it would pass
     off a change that nobody has read as shown. The page is drawn from the same copy that was compared, for the same reason."""
     rows, files = taken = snapshot(folder)
-    shown = load(folder / "reviewed.json")
+    shown = shown_in(folder)
     if all(shown.get(name) == fingerprint(row, files[name]) for name, row in rows.items()):
         make_review(folder, taken)
 
@@ -112,7 +125,7 @@ def review_page(folder: Path, rows: dict[str, dict], files: dict[str, dict[str, 
 def decide(folder: Path, names: list[str], decision: str, by: str, why: str = "") -> None:
     """Record a person's decision. A program is checked again before a yes, as it may have been edited by hand."""
     rows, path = ready(folder), folder / "approvals.json"
-    decided, shown = load(path), load(folder / "reviewed.json")
+    decided, shown = load(path), shown_in(folder)
     for name in names:
         if name not in rows:
             raise SystemExit(f"{name} is not a ready problem of this batch. Nothing was recorded.")

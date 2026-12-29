@@ -186,6 +186,17 @@ def cmd_check(args) -> None:
     raise SystemExit(0 if found["ok"] else 1)
 
 
+def number(kind, least):
+    """Reads an option that is a number of at least `least`. `nan` is refused too: as a limit it would stop nothing."""
+    def read(text: str):
+        value = kind(text)
+        if not least <= value < float("inf"):
+            raise argparse.ArgumentTypeError(f"{text} is not a number of {least} or more")
+        return value
+    read.__name__ = kind.__name__  # argparse names it when the text is no number at all
+    return read
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m harness", description="Turn papers into formalized problems.")
     commands = parser.add_subparsers(required=True)
@@ -196,10 +207,10 @@ def main() -> None:
         return command
 
     def add_search(command, most):
-        command.add_argument("--papers", type=int, default=most)
+        command.add_argument("--papers", type=number(int, 1), default=most)
         command.add_argument("--fields", nargs="+", choices=papers.FIELDS, default=list(papers.FIELDS))
         command.add_argument("--query", default="", help="words every paper must have")
-        command.add_argument("--start", type=int, default=0, help="skip this many of the newest papers of each field")
+        command.add_argument("--start", type=number(int, 0), default=0, help="skip this many of the newest papers of each field")
 
     run = add("run", cmd_run, "read sources, write problems, check them; run it again to go on")
     run.add_argument("batch", help="a name for the batch")
@@ -207,10 +218,10 @@ def main() -> None:
     kind = run.add_mutually_exclusive_group()
     kind.add_argument("--statements", type=Path, help="a JSON file of problems that already have a text")
     kind.add_argument("--proposals", nargs="+", metavar="c-ID", help="approved proposals of the site that wait for a program")
-    run.add_argument("--claims", type=int, help="the most problems to take from one paper (1); a batch keeps the number it began with")
+    run.add_argument("--claims", type=number(int, 1), help="the most problems to take from one paper (1); a batch keeps the number it began with")
     run.add_argument("--model", choices=PRICES, default="deepseek-flash")
-    run.add_argument("--max-usd", type=float, default=2.0, help="stop starting calls once the batch has cost this much")
-    run.add_argument("--workers", type=int, default=8)
+    run.add_argument("--max-usd", type=number(float, 0), default=2.0, help="stop starting calls once the batch has cost this much")
+    run.add_argument("--workers", type=number(int, 1), default=8)
     run.add_argument("--offline", action="store_true", help="do not compare titles with the site")
     add_search(add("papers", cmd_papers, "list the papers a new batch would read; costs nothing"), 8)
     add("report", cmd_report, "the pass rate and the cost").add_argument("batch")
@@ -225,7 +236,7 @@ def main() -> None:
     send = add("submit", cmd_submit, "send what was approved; a dry run without --go")
     send.add_argument("batch")
     send.add_argument("--go", action="store_true")
-    send.add_argument("--most", type=int, help="send at most this many")
+    send.add_argument("--most", type=number(int, 1), help="send at most this many")
     add("follow", cmd_follow, "where each sent problem is on the site now").add_argument("batch")
     check = add("check", cmd_check, "run the site's checker on one program")
     check.add_argument("program", type=Path)
