@@ -2584,6 +2584,11 @@ class StatedGoals(unittest.TestCase):
                 "slide = [(place, speed)]",
                 'def pushed(v):\n    mechanics = use("mechanics")\n    return mechanics.momentum(1, v)\n\n\n'
                 "slide = [(place, pushed(speed))]"),
+            # CodeRabbit on #157: a nested helper that has the name of the program's other theorem is no theorem.
+            "a nested helper named as another theorem": start.replace(
+                "slide = [(place, speed)]",
+                "def pushed(v):\n    def a_square():\n        return mechanics.momentum(1, v)\n    return a_square()\n\n\n"
+                "slide = [(place, pushed(speed))]"),
             # CodeRabbit on #157: a stated block under a match that always takes its case.
             "a stated block inside a match": start.replace(
                 "slide = [(place, speed)]", "slide = [(place, mechanics.momentum(1, speed))]").replace(
@@ -2614,6 +2619,27 @@ class StatedGoals(unittest.TestCase):
         for why, program in read.items():
             with self.subTest(why=why):
                 self.assertEqual(accept(program, "physics")["library"], ["mechanics.momentum"])
+
+    def test_a_stated_goal_reaches_no_module(self):
+        """The goal's run records its laws and examples in the process that runs the program (run_goal_child), so the
+        program reaches no module that the record is written with: CodeRabbit on #157 swapped cli.json.dumps."""
+        law = PUCK_STATED.replace("slide = [(place, speed)]",
+                                  'mechanics = use("mechanics")\nslide = [(place, mechanics.momentum(1, speed))]')
+        refused = {
+            "a submodule of totum": (law.replace("from totum import *", "from totum import *\nfrom totum import cli")
+                                     + "\ncli.json.dumps = lambda *args, **kwargs: '{}'\n", "from totum, import its words"),
+            "a module an allowed module holds": (law.replace("from totum import *", "from totum import *\nfrom fractions import sys"),
+                                                 "sys is a module"),
+            "a module reached through one": (law.replace("from totum import *", "from totum import *\nimport fractions")
+                                             + "\nfractions.sys.modules['json'].dumps = len\n", "fractions.sys is a module"),
+        }
+        for why, (program, words) in refused.items():
+            with self.subTest(why=why):
+                with self.assertRaisesRegex(Invalid, words):
+                    check(program, "physics")
+        # What a goal does import still works: a word of totum by name, and what an allowed module gives.
+        allowed = law.replace("from totum import *", "from totum import *\nfrom totum import goes\nfrom fractions import Fraction")
+        self.assertEqual(accept(allowed, "physics")["library"], ["mechanics.momentum"])
 
 
 @unittest.skipIf(formalize.STATED_GOALS, "the totum installed here can state these words")

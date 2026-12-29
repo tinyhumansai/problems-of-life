@@ -10,6 +10,7 @@ import ast
 import builtins
 import contextlib
 import functools
+import importlib
 import inspect
 import io
 import json
@@ -1732,7 +1733,7 @@ def run_goal_child(source, proofs, record, cut):
     in the process that runs the goal, as totum keeps what it loaded in that process. Returns totum's exit code.
 
     It writes to `record` what the run did, each with the program's own frames that were running then (the frames
-    of `source`, innermost first, as [function, line, end line, column, end column]):
+    of `source`, innermost first, as [qualified name, line, end line, column, end column]):
     - "examples": each example that totum found a case of (a `given` block's, or a motion's start);
     - "instances": the theorems whose own example, @theorem(example=...), checked their goal;
     - "laws": each function of a library program that the program called, as [program, function, frames]."""
@@ -1741,6 +1742,8 @@ def run_goal_child(source, proofs, record, cut):
     source = Path(source).resolve()
     laws = stated_cut_laws(ast.parse(source.read_text(encoding="utf-8"))) if cut == "cut" else ()
     parts = cut_programs(laws) if laws else {}
+    # What writes the record is taken now, before the program runs (require_no_module_reached keeps it off modules).
+    dumps, loads, write = json.dumps, json.loads, Path.write_text
     examples, called, case_for, forget, reached = [], {}, givens._case_for, cli.forget, library.reached
     watched, tool, events = {}, sys.monitoring.PROFILER_ID, sys.monitoring.events
 
@@ -1749,7 +1752,7 @@ def run_goal_child(source, proofs, record, cut):
         out = []
         while frame is not None:
             if Path(frame.f_code.co_filename).resolve() == source:
-                out.append([frame.f_code.co_name, *list(frame.f_code.co_positions())[frame.f_lasti // 2]])
+                out.append([frame.f_code.co_qualname, *list(frame.f_code.co_positions())[frame.f_lasti // 2]])
             frame = frame.f_back
         return out
 
@@ -1772,7 +1775,7 @@ def run_goal_child(source, proofs, record, cut):
     def started(code, offset):
         stack = frames(sys._getframe(1).f_back)
         if stack and (law := watched.get(code)):
-            called.setdefault((*law, json.dumps(stack)), None)
+            called.setdefault((*law, dumps(stack)), None)
 
     givens._case_for, library.reached = case_of_an_example, reached_and_watched
     sys.monitoring.use_tool_id(tool, "pol-laws")
@@ -1790,9 +1793,8 @@ def run_goal_child(source, proofs, record, cut):
         sys.monitoring.register_callback(tool, events.PY_START, None)
         sys.monitoring.free_tool_id(tool)
     instances = [theorem.name for theorem in result.theorems if theorem.instance_checked] if result else []
-    laws_called = [[program, function, json.loads(stack)] for program, function, stack in called]
-    Path(record).write_text(json.dumps({"examples": examples, "instances": instances, "laws": laws_called}),
-                            encoding="utf-8")
+    laws_called = [[program, function, loads(stack)] for program, function, stack in called]
+    write(Path(record), dumps({"examples": examples, "instances": instances, "laws": laws_called}), encoding="utf-8")
     return code
 
 
@@ -1869,6 +1871,31 @@ def goal_laws(laws, tree, theorem):
             if not any(frame[0] in others for frame in stack)}
 
 
+def require_no_module_reached(tree):
+    """A stated goal reaches no module but the ones it imports: from totum only its words (`*`, or names in
+    totum.__all__), no name that is a module (from fractions import sys), and no module that an imported module holds
+    (fractions.sys, totum.cli). The goal's run records what it did (run_goal_child) in the process that runs the
+    program, so the program must not reach the modules that record is written with."""
+    allowed = {name: importlib.import_module(name) for name in STATED_MODULES | {"totum"}}
+    imported = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for one in node.names:
+                if one.name == "*":
+                    continue
+                require(node.module != "totum" or one.name in totum.__all__,
+                        f"Line {node.lineno}: from totum, import its words (from totum import *), not {one.name}.")
+                require(not inspect.ismodule(getattr(allowed[node.module], one.name, None)),
+                        f"Line {node.lineno}: {one.name} is a module, which a stated goal does not import.")
+        elif isinstance(node, ast.Import):
+            for one in node.names:
+                imported[(one.asname or one.name).split(".")[0]] = allowed[one.name.split(".")[0]]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in imported:
+            require(not inspect.ismodule(getattr(imported[node.value.id], node.attr, None)),
+                    f"Line {node.lineno}: {node.value.id}.{node.attr} is a module, which a stated goal does not reach.")
+
+
 def check_stated(program, topic, seconds=STATED_SECONDS):
     """A goal that totum states, `with stated(...)`: run it, check its proof file again, and render the statement."""
     require(STATED_GOALS, "The totum that the judges run cannot pin a goal stated with `with stated(...)` yet. Write "
@@ -1884,6 +1911,7 @@ def check_stated(program, topic, seconds=STATED_SECONDS):
             modules = [one.name for one in node.names] if isinstance(node, ast.Import) else [node.module]
             require(all(one in STATED_MODULES | {"totum"} for one in modules) and not getattr(node, "level", 0),
                     f"Line {node.lineno}: import only {', '.join(sorted(STATED_MODULES))} besides totum.")
+    require_no_module_reached(tree)
     from pol import ProgramRefused, review_program  # goal_statement put cli/ on the path once
     try:
         review_program(program)
