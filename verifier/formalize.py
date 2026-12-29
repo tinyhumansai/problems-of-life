@@ -1663,17 +1663,20 @@ def is_stated(program):
 
 def defined_names(tree):
     """Every name that a program binds anywhere: assignments, functions, their arguments, loops, comprehensions."""
-    found = set()
+    return set(bindings(tree))
+
+
+def bindings(tree):
+    """Each binding of a name in the program, once for each time it is bound (defined_names gives the set)."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
-            found.add(node.id)
+            yield node.id
         elif isinstance(node, (ast.FunctionDef, ast.ClassDef)):
-            found.add(node.name)
+            yield node.name
         elif isinstance(node, ast.arg):
-            found.add(node.arg)
+            yield node.arg
         elif isinstance(node, ast.alias):
-            found.add((node.asname or node.name).split(".")[0])
-    return found
+            yield (node.asname or node.name).split(".")[0]
 
 
 def stated_goal_starter(program, block):
@@ -1687,14 +1690,78 @@ def stated_goal_starter(program, block):
     return "\n".join(lines).rstrip() + "\n"
 
 
-def run_totum(program, seconds):
-    """totum --proofs on the program, in a folder of its own: the proof file's data."""
+def stated_cut_laws(tree):
+    """What a stated goal reads of the library, as cut_programs takes it: ((program, (names...)), ...). A program is read
+    as `p.name`, where `p = use("program")` is p's only binding, or as `use("program").name`. When it is read in any other
+    way, or names a program that is not in the library, this is (): the goal's run then loads the library whole."""
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    aliases, wanted = {}, {}
+    try:
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Attribute) and node.attr == "use" or isinstance(node, ast.Name) and node.id == "use"
+                    and not (isinstance(parents.get(node), ast.Call) and parents[node].func is node)):
+                raise NotCut("use, called in another way than use(\"name\")")
+            if not (program := used_program(node)):
+                continue
+            above = parents.get(node)
+            if isinstance(above, ast.Attribute):
+                wanted.setdefault(program, set()).add(above.attr)
+            elif isinstance(above, ast.Assign) and len(above.targets) == 1 and isinstance(above.targets[0], ast.Name):
+                aliases[above.targets[0].id] = program
+                wanted.setdefault(program, set())
+            else:
+                raise NotCut("a program that is not read by name")
+        bound = [*bindings(tree)]
+        if any(bound.count(name) != 1 for name in aliases):
+            raise NotCut("a name that holds a program and something else")
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and node.id in aliases and isinstance(node.ctx, ast.Load):
+                if not isinstance(parents.get(node), ast.Attribute):
+                    raise NotCut("a program that is passed on whole")
+                wanted[aliases[node.id]].add(parents[node].attr)
+        for program in wanted:
+            library._resolve_use(program, None)
+    except (NotCut, ChemError):
+        return ()
+    return tuple(sorted((program, tuple(sorted(names))) for program, names in wanted.items()))
+
+
+def run_goal_child(source, proofs, cut):
+    """The process that runs totum on a stated goal (run_goal starts it): totum's command, with what `use` finds of
+    the library cut to what the goal reads (cut_programs), as check does for a goal it reads. The cut is made here,
+    in the process that runs the goal, as totum keeps what it loaded in that process. Returns totum's exit code."""
+    from totum import cli
+    source = Path(source).resolve()
+    laws = stated_cut_laws(ast.parse(source.read_text(encoding="utf-8"))) if cut == "cut" else ()
+    parts = cut_programs(laws) if laws else {}
+    if not parts:
+        return cli.main(["--proofs", proofs, str(source)])
+    # totum's command starts by forgetting what it loaded from a library whose files it has not read yet, which
+    # here would be the cut parts; in a process of its own there is nothing else to forget.
+    forget = cli.forget
+    cli.forget = lambda **_: None
+    try:
+        with only_these(parts):
+            return cli.main(["--proofs", proofs, str(source)])
+    finally:
+        cli.forget = forget
+
+
+def run_totum(program, seconds, cut=True):
+    """totum --proofs on the program, in a folder and a process of its own: the proof file's data. With `cut`, the
+    library programs that the goal reads are cut to what it reads (run_goal_child)."""
     with tempfile.TemporaryDirectory(prefix="pol-goal-") as folder:
         source = Path(folder) / "problem.totum.py"
         source.write_text(program, encoding="utf-8")
         proofs = Path(folder) / "proofs.json"
+        # -I keeps the folder and the environment off the path, so the verifier and totum are named: the goal's
+        # container has totum on PYTHONPATH (deploy/sandbox/Dockerfile), which -I does not read.
+        child = ("import sys; sys.path[:0] = sys.argv[1:3]; import formalize; "
+                 "sys.exit(formalize.run_goal_child(*sys.argv[3:]))")
+        here = [str(Path(__file__).resolve().parent), str(Path(totum.__file__).resolve().parents[1])]
         try:
-            run = subprocess.run([sys.executable, "-I", "-m", "totum", "--proofs", str(proofs), str(source)],
+            run = subprocess.run([sys.executable, "-I", "-B", "-c", child, *here, str(source), str(proofs),
+                                  "cut" if cut else "whole"],
                                  capture_output=True, text=True, timeout=seconds, cwd=folder, stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             raise Invalid(f"totum did not finish the goal within {seconds} seconds, and the check stops there. Make it "

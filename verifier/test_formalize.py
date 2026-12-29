@@ -2481,6 +2481,41 @@ class StatedGoals(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, "gravity"):
             accept(with_law, "astronomy")
 
+    def test_a_stated_goal_runs_only_the_library_it_rests_on(self):
+        # Whole, kinetics takes minutes: totum's run of the goal loads only the part of it that rate rests on, as
+        # check does for a goal it reads. The cut is made in the run's own process, where `use` looks for it.
+        stated = CalledLaws.RATE.replace("        return show(", '        with stated("a positive rate"):\n'
+                                         "            return show(")
+        stated += "\n\n@theorem\ndef a_square():\n    with given(k > 0):\n        return show(k**2 > 0)\n"
+        self.assertEqual(formalize.check_stated(stated, "chemistry")["library"], ["kinetics.rate"])
+
+    def test_a_cut_library_states_the_same_goal_as_the_whole_one(self):
+        with_law = PUCK_STATED.replace("slide = [(place, speed)]",
+                                       'mechanics = use("mechanics")\nslide = [(place, mechanics.momentum(1, speed))]')
+        self.assertEqual(formalize.stated_cut_laws(ast.parse(with_law)), (("mechanics", ("momentum",)),))
+        cut, whole = (formalize.run_totum(with_law, 120, cut=cut) for cut in (True, False))
+        for data in (cut, whole):  # each run is in a folder of its own
+            for entry in data["theorems"]:
+                entry.pop("file")
+        self.assertEqual(cut, whole)
+        # A program that reads a library program in a way that cannot be followed runs it whole.
+        for whole in ('m = use("mechanics")\nn = m\n', 'm = use("mechanics")\nm = 2\n', 'use("mechanics")\n',
+                      'm = use("no_such_program")\n', 'm = use("mechanics")\nf = lambda m: m.momentum\n'):
+            with self.subTest(whole=whole):
+                self.assertEqual(formalize.stated_cut_laws(ast.parse("from totum import *\n" + whole)), ())
+
+    def test_totum_is_found_where_the_sandbox_puts_it(self):
+        # The goal's container has totum in /opt/totum on PYTHONPATH (deploy/sandbox/Dockerfile), which `python -I`
+        # alone does not read. Here: the interpreter with no site packages, and totum on PYTHONPATH only.
+        home = str(Path(totum.__file__).resolve().parents[1])
+        code = ("import sys, json; sys.path.insert(0, sys.argv[1]); import formalize, test_formalize as t; "
+                "print(json.dumps(formalize.check_stated(t.PUCK_STATED, 'physics')['instance']))")
+        run = subprocess.run([getattr(sys, "_base_executable", sys.executable), "-s", "-c", code,
+                              str(Path(formalize.__file__).parent)], capture_output=True, text=True, timeout=120,
+                             env={"PYTHONPATH": home, "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"})
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(json.loads(run.stdout), ["stated: totum checked the example it was given"])
+
 
 @unittest.skipIf(formalize.STATED_GOALS, "the totum installed here can state these words")
 class StatedGoalsOnAnOlderJudge(unittest.TestCase):
