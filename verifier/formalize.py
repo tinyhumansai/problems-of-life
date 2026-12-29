@@ -1898,26 +1898,173 @@ def check_stated(program, topic, seconds=STATED_SECONDS):
     checked = theorem.name in examples["instances"] or any(tuple(place) in places for place in examples["examples"])
     return {"theorem": theorem.name, "statement": statement, "starter": starter, "constructs": constructs,
             "instance": ["stated: totum checked the example it was given"] * checked,
-            "library": sorted(stated_laws(tree))}
+            "library": sorted(goal_laws(tree, theorem, inner.body[-1]))}
 
 
-def stated_laws(tree):
-    """The laws a program calls: `p.f(...)` where `p = use("program")`, or `use("program").f(...)`."""
-    programs = {node.targets[0].id: node.value.args[0].value for node in ast.walk(tree)
+def goal_laws(tree, theorem, returned):
+    """The laws a stated goal builds on, as "program.function": each call `p.f(...)`, where `p = use("program")`, or
+    `use("program").f(...)`, in the code that the goal reads.
+
+    That code starts at what the stated block returns and at what the goal is under in its theorem: the items of each
+    `with` around it (given, everywhere, stated), and the head of each if, for or while around it. Each name it reads is
+    followed to every statement that binds it or changes what it holds (`rates = [...]`, `rates.append(...)`,
+    `rates[0] = ...`, or a call of a function of the program that changes it, `fill()`): the theorem's own, when the
+    theorem binds the name, else those of the program around it, and those of the theorem that change it
+    (`PULLS[:] = pulled()`). A function, lambda or comprehension that is reached is read whole, and the names it reads
+    but does not bind are followed in the same way. Not counted: a law called in a function that the goal does not name, in a statement whose
+    name the goal does not read, in another theorem, or in a statement of the goal's theorem that the goal does not
+    read (one before its stated block that only computes a spare number)."""
+    def units(statements):
+        for node in statements:
+            yield node
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                for inner in (getattr(node, "body", []), getattr(node, "orelse", []), getattr(node, "finalbody", []),
+                              *(one.body for one in getattr(node, "handlers", [])),
+                              *(one.body for one in getattr(node, "cases", []))):
+                    if isinstance(inner, list):
+                        yield from units(inner)
+
+    def own(unit):
+        """The parts of a statement that are its own, without the statements in its body."""
+        if isinstance(unit, (ast.If, ast.While)):
+            return [unit.test]
+        if isinstance(unit, (ast.For, ast.AsyncFor)):
+            return [unit.target, unit.iter]
+        if isinstance(unit, (ast.With, ast.AsyncWith)):
+            return [part for item in unit.items for part in (item.context_expr, item.optional_vars) if part is not None]
+        if isinstance(unit, ast.Match):
+            return [unit.subject]
+        if isinstance(unit, (ast.Try, ast.TryStar)):
+            return []
+        return [unit]
+
+    def names(parts):
+        """(bound, read): the names these parts bind in their own scope, and those they read from it."""
+        bound, read = set(), set()
+
+        def visit(node):
+            if isinstance(node, ast.Name):
+                (read if isinstance(node.ctx, ast.Load) else bound).add(node.id)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.ListComp,
+                                   ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+                if not isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+                    bound.add(node.name)
+                outside = [*getattr(node, "decorator_list", []), *getattr(node, "bases", [])]
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                    arguments = node.args
+                    outside += [*arguments.defaults, *(one for one in arguments.kw_defaults if one is not None)]
+                    inside = [*(node.body if isinstance(node.body, list) else [node.body])]
+                    own_names = {one.arg for one in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs,
+                                                     *filter(None, [arguments.vararg, arguments.kwarg])]}
+                elif isinstance(node, ast.ClassDef):
+                    inside, own_names = node.body, set()
+                else:
+                    inside = [*(one for one in (getattr(node, "elt", None), getattr(node, "key", None),
+                                                getattr(node, "value", None)) if one is not None), *node.generators]
+                    own_names = set()
+                for part in outside:
+                    visit(part)
+                inner_bound, inner_read = names(inside)
+                read.update(inner_read - inner_bound - own_names)
+            else:
+                for child in ast.iter_child_nodes(node):
+                    visit(child)
+
+        for part in parts:
+            visit(part)
+        return bound, read
+
+    def changed(unit):
+        """The names whose value a statement changes in place: `x.append(...)`, `x[0] = ...`, `x.y += ...`."""
+        def root(node):
+            while isinstance(node, (ast.Attribute, ast.Subscript)):
+                node = node.value
+            return {node.id} if isinstance(node, ast.Name) else set()
+        targets = {ast.Assign: lambda: unit.targets, ast.AugAssign: lambda: [unit.target],
+                   ast.AnnAssign: lambda: [unit.target], ast.Delete: lambda: unit.targets}.get(type(unit), lambda: [])()
+        found = set().union(*(root(target) for target in targets if not isinstance(target, ast.Name)))
+        if isinstance(unit, ast.Expr) and isinstance(unit.value, ast.Call) and isinstance(unit.value.func, ast.Attribute):
+            found |= root(unit.value.func.value)
+        return found
+
+    parents = {child: node for node in ast.walk(theorem) for child in ast.iter_child_nodes(node)}
+    seeds, node = [returned], returned
+    while node is not theorem:
+        node = parents[node]
+        if node is not theorem:
+            seeds.append(node)
+    scopes = {"theorem": [*units(theorem.body)], "program": [*units(one for one in tree.body if one is not theorem)]}
+    facts = {id(unit): [*names(own(unit)), changed(unit)] for scope in scopes.values() for unit in scope}
+    # What a function of the program changes of what is around it (`PULLS[:] = ...` in its body), and so what a
+    # statement that names the function may change: its own changes, and those of the functions it names.
+    functions = {unit.name: unit for unit in scopes["program"] if isinstance(unit, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    effects = {}
+    for name, function in functions.items():
+        inside = [*units(function.body)]
+        arguments = function.args
+        own_names = {one.arg for one in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]}
+        own_names |= names(function.body)[0]
+        declared = {one for unit in inside if isinstance(unit, ast.Global) for one in unit.names}
+        effects[name] = ({one for unit in inside for one in changed(unit)} - (own_names - declared)) | declared
+    grew = True
+    while grew:
+        grew = False
+        for name, function in functions.items():
+            more = set().union(*(effects[one] for one in facts[id(function)][1] if one in effects)) - effects[name]
+            if more:
+                effects[name] |= more
+                grew = True
+    arguments = theorem.args
+    local = {one.arg for one in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]}
+    local |= set().union(*(facts[id(unit)][0] for unit in scopes["theorem"]))
+    for scope, statements in scopes.items():
+        for unit in statements:
+            called = {one for one in facts[id(unit)][1] if one in effects and not (scope == "theorem" and one in local)}
+            facts[id(unit)][2] |= set().union(*(effects[one] for one in called))
+    wanted = {"theorem": set(), "program": set()}
+
+    def where(name, scope):
+        return "theorem" if scope == "theorem" and name in local else "program"
+
+    taken = {id(unit) for unit in seeds}
+    for unit in seeds:
+        for name in facts[id(unit)][1]:
+            wanted[where(name, "theorem")].add(name)
+    grew = True
+    while grew:
+        grew = False
+        for scope, statements in scopes.items():
+            for unit in statements:
+                bound, read, changes = facts[id(unit)]
+                # A statement of the theorem may change what a name of the program holds: `PULLS[:] = pulled()`.
+                if id(unit) not in taken and (bound & wanted[scope]
+                                              or any(one in wanted[where(one, scope)] for one in changes)):
+                    taken.add(id(unit))
+                    grew = True
+                    for name in read:
+                        wanted[where(name, scope)].add(name)
+    reached = [part for scope in scopes.values() for unit in scope if id(unit) in taken for part in own(unit)]
+    reached += [part for unit in seeds for part in own(unit)]
+    programs = {node.targets[0].id: program for node in reached
                 if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
-                and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
-                and node.value.func.id == "use" and len(node.value.args) == 1
-                and isinstance(node.value.args[0], ast.Constant) and isinstance(node.value.args[0].value, str)}
+                and isinstance(node.value, ast.Call) and (program := plain_use(node.value))}
     found = set()
-    for node in ast.walk(tree):
+    for node in (one for part in reached for one in ast.walk(part)):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             owner = node.func.value
             if isinstance(owner, ast.Name) and owner.id in programs:
                 found.add(f"{programs[owner.id]}.{node.func.attr}")
-            elif (isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name) and owner.func.id == "use"
-                  and len(owner.args) == 1 and isinstance(owner.args[0], ast.Constant)):
-                found.add(f"{owner.args[0].value}.{node.func.attr}")
+            elif program := plain_use(owner):
+                found.add(f"{program}.{node.func.attr}")
     return found
+
+
+def plain_use(node):
+    """The program in `use("program")`, or None for any other expression."""
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "use" and len(node.args) == 1
+            and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+        return node.args[0].value
+    return None
 
 
 # The laws that make a goal about the sky one about gravity or spacetime (check_astronomy, for goals stated here).

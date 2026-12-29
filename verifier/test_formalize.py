@@ -2548,6 +2548,54 @@ class StatedGoals(unittest.TestCase):
         # The theorem's own example, @theorem(example=...), which totum checks against the goal.
         self.assertEqual(accept(self.RATE, "chemistry")["instance"], ["stated: totum checked the example it was given"])
 
+    def test_only_the_laws_the_goal_reads_count(self):
+        law = 'mechanics = use("mechanics")\n'
+        start = PUCK_STATED.replace("slide = [(place, speed)]", law + "slide = [(place, speed)]")
+        not_read = {
+            "a function nothing calls": PUCK_STATED.replace(
+                "@theorem\ndef each_puck", 'def unused():\n    return use("mechanics").momentum(1, 1)\n\n\n@theorem\ndef each_puck'),
+            "a number the goal does not read": start.replace("slide = [(place, speed)]",
+                                                             "spare = mechanics.momentum(1, speed)\nslide = [(place, speed)]"),
+            "a line of the theorem the goal does not read": start.replace(
+                '    with stated("each puck goes one way"):',
+                '    spare = mechanics.momentum(1, speed)\n    with stated("each puck goes one way"):'),
+            "another theorem": start.replace("return show(speed**2 > 0)",
+                                             "return show(mechanics.momentum(1, speed)**2 > 0)"),
+            "a function nothing calls that fills a list the goal reads": start.replace(
+                "slide = [(place, speed)]",
+                "slide = [(place, speed)]\n\n\ndef unused():\n    slide.append((place, mechanics.momentum(1, speed)))"),
+        }
+        for why, program in not_read.items():
+            with self.subTest(why=why):
+                self.assertEqual(check(program, "physics")["library"], [])
+                with self.assertRaisesRegex(Invalid, "law of the library"):
+                    accept(program, "physics")
+        read = {
+            "a function the goal calls": start.replace(
+                "slide = [(place, speed)]",
+                "def pushed(v):\n    return mechanics.momentum(1, v)\n\n\nslide = [(place, pushed(speed))]"),
+            "a list the program fills": start.replace(
+                "slide = [(place, speed)]", "slide = []\nslide.append((place, mechanics.momentum(1, speed)))"),
+            "a name the stated block gives": start.replace(
+                '        return goes(slide,',
+                "        pushed = [(place, mechanics.momentum(1, speed))]\n        return goes(pushed,"),
+            "the program itself": PUCK_STATED.replace("slide = [(place, speed)]",
+                                                      'slide = [(place, use("mechanics").momentum(1, speed))]'),
+            # The three-body goals fill a list of the program in the theorem, with what a function works out.
+            "a list the theorem fills": start.replace(
+                "slide = [(place, speed)]",
+                "slide = []\n\n\ndef pushed():\n    return [(place, mechanics.momentum(1, speed))]").replace(
+                '    with stated("each puck goes one way"):',
+                '    slide[:] = pushed()\n    with stated("each puck goes one way"):'),
+            "a function the theorem calls that fills it": start.replace(
+                "slide = [(place, speed)]",
+                "slide = []\n\n\ndef fill():\n    slide.append((place, mechanics.momentum(1, speed)))").replace(
+                '    with stated("each puck goes one way"):', '    fill()\n    with stated("each puck goes one way"):'),
+        }
+        for why, program in read.items():
+            with self.subTest(why=why):
+                self.assertEqual(accept(program, "physics")["library"], ["mechanics.momentum"])
+
 
 @unittest.skipIf(formalize.STATED_GOALS, "the totum installed here can state these words")
 class StatedGoalsOnAnOlderJudge(unittest.TestCase):
