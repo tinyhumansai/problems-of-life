@@ -31,3 +31,19 @@ with this branch's build manifest) and this site on Vite, in headless Chromium: 
 from the site build inside its submodule, so #100 points its submodule at this branch (4fcbef4) and must be
 re-pointed at main and deployed before this site deploys. Rejected proposals are private, so the API never
 sends that column.
+
+## 2026-12-29: cards move, on live data
+
+- Cards travel between columns (600 ms), slide to make room (350 ms) and fade when they leave (300 ms)
+  (d928300). In the browser a travelling card was always skipped: the card that moves is usually the
+  oldest, at the bottom of a long column below the window. Fixed in 1a33d23: it travels when either end
+  is in sight, flying in from the window's edge; regression test beside the motion tests.
+- Ran the board on real data: pol-golang-backend#100's `cmd/devmirror-board` copies production's public
+  reads into a local `_dev` database every 15 s. Column counts matched production exactly (proposed 62,
+  stating 1,405, open 141, checking 0, proved 386) and followed it overnight (stating 1,405 to 1,283 as 112
+  proposals left the queue).
+- Production was quiet during a 30-minute live recording (last real event 2026-12-28 03:03 UTC, nothing
+  with the checker), so no card moved there. Movement was recorded on seed data instead: 5 journeys, 261
+  slides and 10 fades in 90 s, no errors.
+- Open: `lastChangeAt` and `changesLastHour` count cards entering a column, not leaving one, so a night
+  where proposals only left the queue reads as "last change 25 hours ago".
