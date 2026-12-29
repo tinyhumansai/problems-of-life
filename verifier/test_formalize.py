@@ -2554,11 +2554,6 @@ class StatedGoals(unittest.TestCase):
         not_read = {
             "a function nothing calls": PUCK_STATED.replace(
                 "@theorem\ndef each_puck", 'def unused():\n    return use("mechanics").momentum(1, 1)\n\n\n@theorem\ndef each_puck'),
-            "a number the goal does not read": start.replace("slide = [(place, speed)]",
-                                                             "spare = mechanics.momentum(1, speed)\nslide = [(place, speed)]"),
-            "a line of the theorem the goal does not read": start.replace(
-                '    with stated("each puck goes one way"):',
-                '    spare = mechanics.momentum(1, speed)\n    with stated("each puck goes one way"):'),
             "another theorem": start.replace("return show(speed**2 > 0)",
                                              "return show(mechanics.momentum(1, speed)**2 > 0)"),
             "a function nothing calls that fills a list the goal reads": start.replace(
@@ -2571,6 +2566,30 @@ class StatedGoals(unittest.TestCase):
                 with self.assertRaisesRegex(Invalid, "law of the library"):
                     accept(program, "physics")
         read = {
+            # What the program runs counts, read by the goal or not: each goal still has an admin's review.
+            "a number the program works out and the goal does not read": start.replace(
+                "slide = [(place, speed)]", "spare = mechanics.momentum(1, speed)\nslide = [(place, speed)]"),
+            "a line of the theorem before its stated block": start.replace(
+                '    with stated("each puck goes one way"):',
+                '    spare = mechanics.momentum(1, speed)\n    with stated("each puck goes one way"):'),
+            # CodeRabbit on #157: a law that reaches the goal through a helper's argument, an alias, or a use() of a
+            # helper's own.
+            "a helper that fills the list it is given": start.replace(
+                "slide = [(place, speed)]",
+                "slide = []\n\n\ndef fill(target):\n    target.append((place, mechanics.momentum(1, speed)))\n\n\n"
+                "fill(slide)"),
+            "a name for the list the goal reads": start.replace(
+                "slide = [(place, speed)]", "slide = []\nother = slide\nother.append((place, mechanics.momentum(1, speed)))"),
+            "a helper that loads the program itself": PUCK_STATED.replace(
+                "slide = [(place, speed)]",
+                'def pushed(v):\n    mechanics = use("mechanics")\n    return mechanics.momentum(1, v)\n\n\n'
+                "slide = [(place, pushed(speed))]"),
+            # CodeRabbit on #157: a stated block under a match that always takes its case.
+            "a stated block inside a match": start.replace(
+                "slide = [(place, speed)]", "slide = [(place, mechanics.momentum(1, speed))]").replace(
+                '    with stated("each puck goes one way"):\n        return goes(',
+                '    match 1:\n        case 1:\n            with stated("each puck goes one way"):\n'
+                "                return goes("),
             "a function the goal calls": start.replace(
                 "slide = [(place, speed)]",
                 "def pushed(v):\n    return mechanics.momentum(1, v)\n\n\nslide = [(place, pushed(speed))]"),
