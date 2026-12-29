@@ -583,6 +583,13 @@ class FormalizationDraftTest(Isolated):
         self.assertTrue(result["page"].endswith("/problems/proposed/c-0123456789ab"))
         self.assertIn("submit_formalization", result["next"])
 
+    def test_takes_a_program_of_up_to_32_kib(self):
+        # The API's cap (pol-golang-backend maxProgram): a longer program is refused before anything runs.
+        for size, refused in ((32_768, False), (32_769, True)):
+            with self.subTest(size=size), mock.patch.object(tools, "totum_python", return_value=None):
+                result = tools.call("draft_formalization", {**self.stage, "program": "#" * (size - 1) + "\n"})
+                self.assertEqual("up to 32 KiB" in result.get("error", ""), refused, result)
+
     @needs_totum
     def test_refuses_an_executable_setup_statement(self):
         result = tools.call("draft_formalization", {**self.stage, "program": "import pathlib\n"})

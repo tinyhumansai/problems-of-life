@@ -28,7 +28,7 @@ export function FormalizationForm({ id, copy, loginHref }: Props) {
     const form = event.currentTarget;
     const data = new FormData(form);
     const file = data.get("program");
-    if (!(file instanceof File) || !file.name.endsWith(".totum.py") || file.size === 0 || file.size > 16_384) {
+    if (!(file instanceof File) || !file.name.endsWith(".totum.py") || file.size === 0 || file.size > 32_768) {
       setMessage(copy.fileError);
       return;
     }

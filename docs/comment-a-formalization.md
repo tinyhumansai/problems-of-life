@@ -102,7 +102,7 @@ Refused, with a message that says what to change:
   program and compares it with the tree it checked, leaving docstrings out. If they differ, nothing is
   published. This only happens for odd layouts, and the message says what to change.
 
-The program is still at most 16 KiB, comments included.
+The program is still at most 32 KiB, comments included.
 
 ## The pinned statement
 

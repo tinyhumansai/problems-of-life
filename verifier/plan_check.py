@@ -27,7 +27,7 @@ from pathlib import Path
 
 from totum import certificates
 
-from goal_statement import render_goal
+from goal_statement import checked_words, render_goal
 
 # The API refuses a checker error over 500 bytes (as for formalize.py).
 MAX_ERROR_BYTES = 480
@@ -69,6 +69,9 @@ def read_plan(data, theorem):
     if checked.problems:
         raise Refused("The second check of the plan's proofs failed: " + "; ".join(str(p) for p in checked.problems))
     entries = {entry["name"]: entry for entry in data["theorems"]}
+    # What the checker printed for each theorem, by name, so that a statement only a later totum can say is
+    # rendered in those words, as the judges render it (goal_statement.render_goal).
+    words = {entry["name"]: shown for entry, shown in zip(data["theorems"], checked_words(data, checked))}
     proved = {name for name, _ in checked.theorems}
     resting = {name: on for name, _, on in checked.resting}
     if theorem not in proved and theorem not in resting:
@@ -76,7 +79,7 @@ def read_plan(data, theorem):
                       "theorem, by the same name, from the pieces it states with `with stated(...)`.")
 
     def goal(name):
-        text = render_goal(name, data, entries[name])
+        text = render_goal(name, data, entries[name], words[name])
         if text is None:
             raise Refused(f"Theorem '{name}' shows no statement, or the same one twice.")
         return {"statement": text, "statementSha256": statement_sha256(text)}

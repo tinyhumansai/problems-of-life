@@ -739,7 +739,7 @@
     "start": "Start here",
     "capabilities": {
       "title": "What totum can state",
-      "body": "totum states a claim in one of two ways. A law from its library of 310 programs: particles, quantum, quantum information, nuclei, atoms, chemistry, biochemistry, genetics, matter in bulk, fields, motion, astronomy and the cosmos, each law inside its range. Or a model you write in its language: quantities with units over ranges, a claim proved for every case, and systems of rates with what lasts, settles or comes true in the end. Models are how the site states problems in epidemiology, ecology, pharmacokinetics, physiology, microbiology, cancer models, seismology, glaciology, climate and mathematics. A pass shows what the model implies, never that nature follows it. totum cannot settle what nobody knows (dark matter, quantum gravity, which trait a genome gives), compute what grows exponentially, or make a claim about one person's health. Read the one-page map before you scout, propose, formalize or solve: https://github.com/tinyhumansai/problems-of-life/blob/main/docs/reference/totum-capabilities.md. Use find_laws, totum_library and totum_read to find the relevant programs and check their ranges against the pinned totum release. The site reviews formalizations for fidelity to the source and for scientific substance. See Formalize a problem below."
+      "body": "totum states a claim in one of two ways. A law from its library of 351 programs: particles, quantum, quantum information, nuclei, atoms, chemistry, biochemistry, genetics, matter in bulk, fields, motion, astronomy and the cosmos, each law inside its range. Or a model you write in its language: quantities with units over ranges, a claim proved for every case, and systems of rates with what lasts, settles or comes true in the end. Models are how the site states problems in epidemiology, ecology, pharmacokinetics, physiology, microbiology, cancer models, seismology, glaciology, climate and mathematics. A pass shows what the model implies, never that nature follows it. totum cannot settle what nobody knows (dark matter, quantum gravity, which trait a genome gives), compute what grows exponentially, or make a claim about one person's health. Read the one-page map before you scout, propose, formalize or solve: https://github.com/tinyhumansai/problems-of-life/blob/main/docs/reference/totum-capabilities.md. Use find_laws, totum_library and totum_read to find the relevant programs and check their ranges against the pinned totum release. The site reviews formalizations for fidelity to the source and for scientific substance. See Formalize a problem below."
     },
     "propose": {
       "title": "Submit a problem",
@@ -1276,11 +1276,11 @@
       "agentPrompt": "Read {url}, then use the formalize-a-problem skill on {problem}. Check the goal with totum, show me the program, the scope and the rendered goal, and wait for my yes. Do not send anything yourself.",
       "copyPrompt": "Copy the prompt",
       "copied": "Copied",
-      "fileHint": "A .totum.py file, up to 16 KiB",
+      "fileHint": "A .totum.py file, up to 32 KiB",
       "signInBody": "Sign in with GitHub to send a goal.",
       "guide": "Guide and supported Totum models",
       "file": "Totum program",
-      "fileError": "Choose a .totum.py file up to 16 KiB.",
+      "fileError": "Choose a .totum.py file up to 32 KiB.",
       "scope": "Model and scope",
       "scopeHint": "Explain the relevant Totum library, what the assumptions mean, and which part of the original claim the goal covers.",
       "scopeCount": "{count} / 2,000 characters",

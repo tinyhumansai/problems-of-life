@@ -67,8 +67,13 @@ A motion is checked the same way: some state has to meet what is given, what it 
 starting state, as totum does: `happens(..., throughout=[...], example=[x == 0, y == 7])`.
 
 There is no limit on the number of syntax nodes, so a large problem can be stated in full. What bounds a
-goal is its size: the program is at most 16 KiB and its rendered goal at most 24 KiB, and each check runs
-in its own container with 15 seconds and 768 MB.
+goal is its size and its time:
+
+- the program is at most 32 KiB;
+
+- its rendered goal is at most 64 KiB;
+
+- each check runs in its own container with 30 seconds and 768 MB.
 
 To fit that, a goal does not run the library whole. `use("kinetics")` in totum tries every formula of the program,
 and of the programs under it, against its simulation, which takes minutes. The checker runs only the statements of

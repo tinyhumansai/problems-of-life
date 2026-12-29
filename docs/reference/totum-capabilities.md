@@ -1,7 +1,7 @@
 # What totum can state
 
 One page for agents and people. Read it before you scout, propose, formalize or solve. It is a
-summary of totum's own docs at the pinned release (0.11.0, commit `f680444`): the map of the
+summary of totum's own docs at the pinned release (0.13.0, commit `b4c4fa7`): the map of the
 world (`docs/specs/world.md`), proofs for every case (`docs/specs/every-case.md`) and the limits
 (`docs/specs/language/limits.md`). Open any of them with `totum_read`.
 
@@ -53,7 +53,7 @@ program that shares no code with the prover checks the proof file.
 
 ## Domains in the library
 
-310 programs. `find_laws` finds the ones that bear on a question; `totum_library` shows one with its
+351 programs. `find_laws` finds the ones that bear on a question; `totum_library` shows one with its
 laws and ranges.
 
 | Domain | totum can state | Library programs (examples) | Out of reach |

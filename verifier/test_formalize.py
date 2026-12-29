@@ -1,4 +1,5 @@
 import ast
+import inspect
 import io
 import json
 import random
@@ -10,12 +11,16 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from totum import certificates, library
+import totum
+from totum import certificates
+from totum_modules import library
 from totum.errors import ChemError
 
 import formalize
 from formalize import TELLS, TOPIC_LAWS, LIBRARY, Invalid, accept, check
-from goal_statement import render_goal
+# Whether the totum installed here is a release after 0.11.0 (formalize.STATED_GOALS): its words print more.
+NEWER = formalize.STATED_GOALS
+from goal_statement import checked_words, render_goal
 from batch_judge import check_isolated
 from judge import judge_one
 
@@ -33,7 +38,8 @@ def proof_statement(program):
         checked = certificates.check(data)
         if checked.problems:
             raise AssertionError(checked.problems)
-        return render_goal(checked.theorems[-1][0], data, data["theorems"][-1])
+        # As the judges render it: with what the checker printed, for the words that only a later totum has.
+        return render_goal(checked.theorems[-1][0], data, data["theorems"][-1], checked_words(data, checked)[-1])
 
 
 class Formalize(unittest.TestCase):
@@ -113,8 +119,8 @@ def escapes():
         self.assertIn("orbits.escape_speed", check(program, "astronomy")["constructs"])
 
     def test_a_goal_is_bounded_by_its_size_not_its_syntax_nodes(self):
-        # team#91: no cap on syntax nodes (it was 600, then 1,200). The program is capped at 16 KiB, as the
-        # API, pol and the site form cap it, and the rendered goal at 24 KiB.
+        # team#91: no cap on syntax nodes (it was 600, then 1,200). The program is capped (MAX_PROGRAM_BYTES), as the
+        # API, pol and the site form cap it, and so is the rendered goal (MAX_STATEMENT_BYTES).
         def program(count):
             names = [f"u{i}" for i in range(count)]
             return "\n".join(["from totum import *", *(f'{v} = unknown("{v}")' for v in names), "@theorem",
@@ -122,9 +128,9 @@ def escapes():
         large = program(150)
         self.assertGreater(sum(1 for _ in ast.walk(ast.parse(large))), 2_000)
         self.assertIn("u149**2", check(large, "physics")["statement"])
-        too_big = program(700)
-        self.assertGreater(len(too_big.encode()), 16 << 10)
-        with self.assertRaisesRegex(Invalid, "keep it to 16 KiB"):
+        too_big = program(700 * formalize.MAX_PROGRAM_BYTES // (16 << 10))
+        self.assertGreater(len(too_big.encode()), formalize.MAX_PROGRAM_BYTES)
+        with self.assertRaisesRegex(Invalid, f"keep it to {formalize.MAX_PROGRAM_BYTES // 1024} KiB"):
             check(too_big, "physics")
 
     def test_astronomy_check_does_not_read_a_motion_example(self):
@@ -905,15 +911,21 @@ class FormalizeJoined(unittest.TestCase):
         waited = head + keeps + arrive + theorem("goal", "joined([keeps, arrive], [(x, 1)], start=[x == 0], always=[x >= 0])")
         plain = head + theorem("goal", "joined([], [(x, 1)], start=[x == 0], always=[x >= 0])")
         # It also shows that the goal of happens comes, at a later moment. The plain goal does not say that, so
-        # no text is made of the proof, and it is no proof of the goal.
-        self.assertIsNone(proof_statement(waited))
-        self.assertIn("so, from then on: x >= 0", check(plain, "physics")["statement"])
+        # it is no proof of the goal: up to 0.11.0 no text is made of it, and after it its own words say it waited.
+        pinned = check(plain, "physics")["statement"]
+        self.assertIn("so, from then on: x >= 0", pinned)
+        self.assertNotEqual(proof_statement(waited), pinned)
+        if not NEWER:
+            self.assertIsNone(proof_statement(waited))
 
     def test_a_proof_with_once_does_not_match_a_plain_goal(self):
         head = 'from totum import *\ny = unknown("y")\n'
         lemma = theorem("lemma", "lasts([(y, 1)], always=[], never_falls=[y >= 0])")
         once = head + lemma + theorem("goal", "joined([lemma], [(y, 1)], start=[y >= 0], always=[y >= 0], once=[y >= 0])")
-        self.assertIsNone(proof_statement(once))
+        plain = head + theorem("goal", "joined([], [(y, 1)], start=[y >= 0], always=[y >= 0])")
+        self.assertNotEqual(proof_statement(once), check(plain, "physics")["statement"])
+        if not NEWER:
+            self.assertIsNone(proof_statement(once))
 
     def test_a_condition_on_a_moving_quantity_in_given_is_refused(self):
         # It used to be dropped from the printed goal without a word.
@@ -1652,22 +1664,24 @@ class TheSiteReadsTheSameCode(unittest.TestCase):
 
 
 class StarterSize(unittest.TestCase):
-    """The site takes a checked starter of at most 32 KiB (checkedResultOK); a longer one is never stored."""
+    """The site takes a checked starter of at most twice the program's cap (checkedResultOK); a longer one is never
+    stored."""
 
     def test_a_program_at_the_size_limit_is_accepted(self):
         program = 'from totum import *\nx = unknown("x")\n@theorem\ndef g():\n    return show(x * x >= 0)\n'
-        program += "# " + "c" * ((16 << 10) - len(program) - 3) + "\n"
+        program += "# " + "c" * (formalize.MAX_PROGRAM_BYTES - len(program) - 3) + "\n"
         starter = check(program, "physics")["starter"]
-        self.assertGreater(len(starter.encode()), 16 << 10)
-        self.assertLessEqual(len(starter.encode()), 32 << 10)
+        self.assertGreater(len(starter.encode()), formalize.MAX_PROGRAM_BYTES)
+        self.assertLessEqual(len(starter.encode()), formalize.MAX_STARTER_BYTES)
 
     def test_refuses_a_starter_the_site_would_not_take(self):
         # Every statement on the line of a deeply indented with gets that indentation when it is moved down.
         body = "; ".join(f"a{n} = x" for n in range(40))
         total = " + ".join(f"a{n}" for n in range(40))
-        program = ('from totum import *\nx = unknown("x")\n@theorem\ndef g():\n' + " " * 2000
+        indent = " " * (2000 * formalize.MAX_PROGRAM_BYTES // (16 << 10))
+        program = ('from totum import *\nx = unknown("x")\n@theorem\ndef g():\n' + indent
                    + f"with given(x > 0): {body}; return show({total} > 0)\n")
-        with self.assertRaisesRegex(Invalid, "over 32 KiB: .*indent"):
+        with self.assertRaisesRegex(Invalid, f"over {formalize.MAX_STARTER_BYTES // 1024} KiB: .*indent"):
             check(program, "physics")
 
 
@@ -2043,12 +2057,623 @@ class CalledLaws(unittest.TestCase):
             self.assertEqual(library._checked, {})
 
     def test_a_goal_on_a_slow_program_fits_the_time_limit(self):
-        # Whole, kinetics takes minutes, and the site gives a check 15 s. In a process of its own, as there.
+        # Whole, kinetics takes minutes, and the site gives a check CHECK_SECONDS. In a process of its own, as there.
         with tempfile.TemporaryDirectory() as folder:
             job = Path(folder, "job.json")
             job.write_text(json.dumps({"lease": "l", "program": self.RATE, "topic": "chemistry"}), encoding="utf-8")
-            done = subprocess.run([sys.executable, str(Path(formalize.__file__)), str(job), "-"], capture_output=True, text=True, timeout=15)
+            done = subprocess.run([sys.executable, str(Path(formalize.__file__)), str(job), "-"], capture_output=True, text=True,
+                                  timeout=formalize.CHECK_SECONDS)
         self.assertEqual(json.loads(done.stdout)["library"], ["kinetics.rate"], done.stdout + done.stderr)
+
+
+def stated_and_proved(stated, proved, theorem):
+    """The goal that check pins for a stated program, and the judges' render of a proof of the same claim."""
+    pinned = check(stated, "physics")["statement"]
+    with tempfile.TemporaryDirectory() as temp:
+        source = Path(temp) / "proof.totum.py"
+        source.write_text(proved, encoding="utf-8")
+        result = subprocess.run([sys.executable, "-m", "totum", "--no-sorry", "--proofs", str(source.with_suffix(".json")),
+                                 str(source)], capture_output=True, text=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+        data = json.loads(source.with_suffix(".json").read_text())
+    checked = certificates.check(data)
+    assert not checked.problems, checked.problems
+    place = next(i for i, entry in enumerate(data["theorems"]) if entry["name"] == theorem)
+    return pinned, render_goal(theorem, data, data["theorems"][place], checked_words(data, checked)[place])
+
+
+PUCK = '''from totum import *
+
+place, speed, begins_at = unknown("x"), unknown("w"), unknown("a")
+mark, size = unknown("N"), unknown("R")
+slide = [(place, speed)]
+gets_away = ending("it goes past every mark", says(once=[place > mark], always=[place > mark], for_each=[mark]))
+stays = ending("it stays behind a mark", says(always=[place <= size]), some=[size])
+'''
+
+PUCK_STATED = PUCK + '''
+
+@theorem
+def each_puck_goes_one_way():
+    with stated("each puck goes one way"):
+        return goes(slide, [place == begins_at], [gets_away, stays], example=[place == 0, speed == 1, begins_at == 0])
+
+
+@theorem
+def a_square():
+    with given(speed > 0):
+        return show(speed**2 > 0)
+'''
+
+PUCK_PROVED = PUCK + '''
+
+@theorem
+def it_gets_past():
+    with given(speed > 0):
+        return happens(place > mark, slide, counts_down=mark + 1 - place, by=speed)
+
+
+@theorem
+def and_stays_past():
+    with given(speed > 0):
+        return lasts(slide, always=[place > mark])
+
+
+@theorem
+def it_stays_behind():
+    with given(speed <= 0):
+        return lasts(slide, always=[], never_falls=[place <= size])
+
+
+@theorem
+def when_it_leaves():
+    with given(speed > 0):
+        why = answers(gets_away, [it_gets_past, and_stays_past])
+        return goes(slide, [place == begins_at], [gets_away, stays], by=why)
+
+
+@theorem
+def when_it_stays():
+    with given(speed <= 0):
+        why = answers(stays, [it_stays_behind], some=[(size, begins_at)])
+        return goes(slide, [place == begins_at], [stays], by=why)
+
+
+@theorem
+def each_puck_goes_one_way():
+    split = either_fixed(speed > 0, when_it_leaves, when_it_stays)
+    return goes(slide, [place == begins_at], [gets_away, stays], by=split)
+'''
+
+ONE_NUMBER = '''from totum import *
+
+k, C, y = unknown("k"), unknown("C"), unknown("y")
+
+
+@theorem{example}
+def one_number_for_all():
+    with given(k > 0, y > 0):
+{body}
+
+
+@theorem
+def a_square():
+    with given(k > 0):
+        return show(k**2 > 0)
+'''
+
+QUESTION = '''from totum import *
+
+x = unknown("x")
+
+
+@theorem
+def the_cubic_question():
+    with given(x >= 1{example}):
+{body}
+
+
+@theorem
+def a_square():
+    with given(x >= 1):
+        return show(x**2 >= 1)
+'''
+
+
+def judged(program, theorem):
+    """The judges' render of a theorem of a program that totum runs, stated or proved, as render_goal gives it."""
+    data = formalize.run_totum(program, 120)
+    checked = certificates.check(data)
+    assert not checked.problems, checked.problems
+    place = next(i for i, entry in enumerate(data["theorems"]) if entry["name"] == theorem)
+    return render_goal(theorem, data, data["theorems"][place], checked_words(data, checked)[place]), data
+
+
+# The words of totum's release after 0.12.0 (waves 5 and 6), each from that totum's own tests or docs.
+NEWER_WORDS = "over_window" in totum.__all__
+
+# Several claims under one choice (ADR 140), each a bound on partial derivatives (ADR 147): the slots of the second
+# bound have the names of the first's, which totum numbers ("y_slot #2"). From totum's tests/test_bounded_partials.py.
+BOUNDS_UNDER_ONE_CHOICE = """from totum import *
+
+y, k, C = unknown("y"), unknown("k"), unknown("C")
+
+
+@theorem(example=[k == 1, C == 3, y == 1])
+def one_bound_for_both():
+    with given(k > 0, C > 0), stated("one bound for both"):
+        return same_for_all([C], of=[k], show=lambda: [
+            show(partials_at_most(k * y**2, of=[y], orders=(0, 2), bound=C)),
+            show(partials_at_most(k * y, of=[y], orders=(0, 1), bound=C)),
+        ])
+
+
+@theorem
+def a_square():
+    with given(k > 0):
+        return show(k**2 > 0)
+"""
+
+TWO_NUMBERS = """from totum import *
+
+k, C, D, y = unknown("k"), unknown("C"), unknown("D"), unknown("y")
+
+
+@theorem{example}
+def two_numbers_for_all():
+    with given(k > 0, y > 0):
+{body}
+
+
+@theorem
+def a_square():
+    with given(k > 0):
+        return show(k**2 > 0)
+"""
+
+# What holds at every point around a claim about numbers (ADR 150). From totum's
+# tests/test_premises_around_numbers_claims.py.
+SMALL_PUSH = """from totum import *
+
+x, v, y, eps = unknown("x"), unknown("v"), unknown("y"), unknown("eps")
+F = field("F", "1", of=[y], order=1)
+SMALL = everywhere([F(y)**2 <= eps**2], at=[y], example=[(F, 0)])
+
+
+@theorem{example}
+def the_power_of_a_small_push_is_small():
+    with given(eps > 0):
+        with SMALL:
+{body}
+
+
+@theorem
+def a_square():
+    with given(eps > 0):
+        return show(eps**2 > 0)
+"""
+
+# Derivatives of any order of the numbers a motion defines (ADR 149). From totum's tests/test_jets_of_defined_numbers.py.
+TOP_OF_ORDER_THREE = """from totum import *
+
+y, v, s = unknown("y"), unknown("v"), unknown("s")
+y1, v1, p, w = unknown("y1"), unknown("v1"), unknown("p"), unknown("w")
+dy, dv = unknown("dy"), unknown("dv")
+top = follow(
+    "top", [(y, v), (v, -1), (s, 1)], of=[y1, v1], start=[(y, y1), (v, v1), (s, 0)], clock=s,
+    until=-v >= 0, along=[(v1, [(y, dy), (v, dv)])], order=3,
+)
+
+
+@theorem
+def it_bends_with_the_speed():
+    with stated("the height at the top bends with the speed as 1"):
+        return goes(
+            [(p, 0), (w, 0)],
+            [w > 0],
+            [ending("it bends", says(always=[
+                top.end(y, by=[v1, v1])(p, w) - 1 == 0,
+                top.end(y, by=[v1, y1, v1])(p, w) == 0,
+            ]))],
+            example=[p == 0, w == 1],
+        )
+
+
+@theorem
+def a_square():
+    with given(v > 0):
+        return show(v**2 > 0)
+"""
+
+# The least of a formula over a window of a motion (ADR 148), with what gives it its value at the example. From
+# totum's docs/specs/every-case/least-over-a-window.md and tests/test_least_over_a_window.py.
+LOWEST_POINT = """from totum import *
+
+z, w, c, u2, t2, u, t = (unknown(n) for n in ("z", "w", "c", "u2", "t2", "u", "t"))
+eps, delta, p = unknown("eps"), unknown("delta"), unknown("p")
+low = follow(
+    "low",
+    [(z, w), (w, -1), (c, 1)],
+    of=[u2, t2],
+    start=[(z, 0), (w, u2), (c, 0)],
+    clock=c,
+    at_time=t2,
+    least={"m": z},
+)
+kept = [c >= 0, w - u2 + c >= 0, u2 - c - w >= 0, z - u2 * c + c**2 / 2 >= 0]
+kept += [u2 * c - c**2 / 2 - z >= 0]
+
+
+@theorem
+def it_stays_above_where_it_ends():
+    with given(u2 >= 0, t2 - 2 * u2 >= 0):
+        return lasts(low.motion, throughout=[t2 - c >= 0], always=[], never_falls=kept,
+                     so=[z - u2 * t2 + t2**2 / 2 >= 0])
+
+
+@theorem
+def where_it_is_at_the_end():
+    with given(u2 >= 0, t2 > 0):
+        return lasts_for(t2, low.motion, clock=c, box=[(z, -(t2**2) - 1, u2 * t2 + 1), (w, u2 - t2 - 1, u2 + 1)],
+                         always=[], never_falls=kept, at_end=[u2 * t2 - t2**2 / 2 - z >= 0])
+
+
+def lowest(a, b):
+    return [over_window(low, "m", at=[a, b], by=it_stays_above_where_it_ends),
+            in_window(low, "m", at=[a, b], by=where_it_is_at_the_end)]
+
+
+@theorem
+def at_the_example():
+    return show((low.bound("m")(1, 2) - low.bound("m")(0, 2)) ** 2 - 9 < 0, using=[*lowest(1, 2), *lowest(0, 2)])
+
+
+@theorem(example=[eps == 3, u == 0, t == 2, p == 1, delta == 2], meets=[at_the_example])
+def the_lowest_point_moves_little_with_the_throw():
+    with stated("the lowest point is continuous in the speed of the throw"):
+        with given(eps > 0, t > 0, delta > 0, (p - u) ** 2 - delta**2 < 0):
+            return same_for_all([delta], of=[eps, u, t],
+                                show=lambda: show((low.bound("m")(p, t) - low.bound("m")(u, t)) ** 2 - eps**2 < 0))
+"""
+
+
+@unittest.skipUnless(formalize.STATED_GOALS, "the totum installed here cannot state these words yet")
+class StatedGoals(unittest.TestCase):
+    """A goal that totum states, `with stated(...)`, is pinned as the judges render a proof of it."""
+
+    def test_a_motion_that_goes_one_of_its_ways(self):
+        pinned, proved = stated_and_proved(PUCK_STATED, PUCK_PROVED, "each_puck_goes_one_way")
+        self.assertEqual(pinned, proved)
+        self.assertIn("it goes one of these ways", pinned)
+        self.assertTrue(pinned.endswith("# Totum open goal v1"))
+
+    def test_numbers_the_same_for_all(self):
+        stated = ONE_NUMBER.format(example="(example=[k == 1, y == 1, C == 1])", body=(
+            '        with stated("one number"):\n'
+            "            return same_for_all([C], of=[k], show=lambda: show(C * k * y - y == 0))"))
+        proved = ONE_NUMBER.format(example="", body=(
+            "        return same_for_all([(C, 1 / k)], of=[k], show=lambda: show(C * k * y - y == 0))"))
+        pinned, by_proof = stated_and_proved(stated, proved, "one_number_for_all")
+        # The proof's words leave out the formula of C, as the stated goal has none.
+        self.assertEqual(pinned, by_proof)
+        self.assertIn("there is a number C, made of k alone", pinned)
+
+    def test_either_answer_of_a_question_proves_it(self):
+        for claim, side in (("x**3 - 3 * x + 3 >= 0", "yes=True, using=[x - 1]"), ("x**3 - 3 * x + 1 >= 0", "no=[(x, 1)]")):
+            with self.subTest(side=side):
+                stated = QUESTION.format(example=", example=[x == 2]", body=(
+                    '        with stated("the cubic question"):\n'
+                    f"            return whether({claim})"))
+                answered = QUESTION.format(example="", body=f"        return whether({claim}, {side})")
+                pinned, by_proof = stated_and_proved(stated, answered, "the_cubic_question")
+                self.assertEqual(pinned, by_proof)
+                self.assertNotIn("answer:", pinned)
+
+    def test_names_for_formulas_are_pinned_and_compared_as_printed(self):
+        head = 'from totum import *\n\nx = unknown("x")\n\n\n@theorem{example}\ndef root_is_positive():\n    with given(x > 0):\n'
+        tail = '\n\n\n@theorem\ndef a_square():\n    with given(x > 0):\n        return show(x**2 > 0)\n'
+        stated = head.format(example="(example=[x == 1])") + (
+            '        r = let("r", sqrt(x**2 + 1))\n        with stated("r is positive"):\n            return show(r * x > 0)'
+        ) + tail
+        named = head.format(example="") + '        r = let("r", sqrt(x**2 + 1))\n        return show(r * x > 0)' + tail
+        written_out = head.format(example="") + "        return show(sqrt(x**2 + 1) * x > 0)" + tail
+        pinned, by_proof = stated_and_proved(stated, named, "root_is_positive")
+        self.assertEqual(pinned, by_proof)
+        self.assertIn("r stands for sqrt(x**2 + 1)", pinned)
+        # The names are words only: a proof that writes the formula out says the same, in other words, which the
+        # judges do not take as the pinned statement. A proof keeps the starter's names.
+        self.assertNotEqual(pinned, stated_and_proved(stated, written_out, "root_is_positive")[1])
+
+    @unittest.skipUnless(NEWER_WORDS, "the totum installed here has no several claims under one choice")
+    def test_several_claims_under_one_choice(self):
+        stated = TWO_NUMBERS.format(example="(example=[k == 1, y == 1, C == 1, D == 2])", body=(
+            '        with stated("two numbers"):\n'
+            "            return same_for_all([C, D], of=[k], show=lambda: [show(C * k * y - y == 0),\n"
+            "                                                              show(D * k * y - 2 * y == 0)])"))
+        proved = TWO_NUMBERS.format(example="", body=(
+            "        return same_for_all([(C, 1 / k), (D, 2 / k)], of=[k], show=lambda: [show(C * k * y - y == 0),\n"
+            "                                                                          show(D * k * y - 2 * y == 0)])"))
+        pinned, by_proof = stated_and_proved(stated, proved, "two_numbers_for_all")
+        self.assertEqual(pinned, by_proof)
+        self.assertIn("there are numbers C, D, made of k alone, with which each of these 2 claims is so", pinned)
+        self.assertIn("  claim 2 of 2:\n  given: y > 0\n  so: k * y * D - 2 * y == 0", pinned)
+
+    @unittest.skipUnless(NEWER_WORDS, "the totum installed here has no bound on partial derivatives")
+    def test_a_bound_on_partial_derivatives(self):
+        result = check(BOUNDS_UNDER_ONE_CHOICE, "physics")
+        pinned = result["statement"]
+        self.assertIn("so: y**2 * k and each of its partial derivatives in y through order 2 has a value, not above C "
+                      "and not below -C", pinned)
+        self.assertIn("claim 2 of 2:\n  so: y * k and each of its partial derivatives in y through order 1", pinned)
+        self.assertIn("partials_at_most", result["constructs"])
+        # Totum proves no such bound itself: a proof is written with its steps. The judges' render of the same
+        # statement is the pin, and the slots of the second bound are numbered as totum numbers them.
+        by_judges, data = judged(BOUNDS_UNDER_ONE_CHOICE, "one_bound_for_both")
+        self.assertEqual(pinned, by_judges)
+        self.assertIn("y_slot #2", [atom.get("name") for atom in data["statements"][0]["atoms"]])
+
+    @unittest.skipUnless(NEWER_WORDS, "the totum installed here has no premises around a claim about numbers")
+    def test_premises_at_every_point_around_a_claim_about_numbers(self):
+        claim = "return show(eps**2 * v**2 - (F(x) * v)**2 >= 0)"
+        stated = SMALL_PUSH.format(example="(example=[eps == 1, v == 2, x == 0])", body=(
+            '            with stated("the power of a small push is small"):\n                ' + claim))
+        proved = SMALL_PUSH.format(example="", body="            " + claim)
+        pinned, by_proof = stated_and_proved(stated, proved, "the_power_of_a_small_push_is_small")
+        self.assertEqual(pinned, by_proof)
+        self.assertIn("  at every point y: eps**2 - F(y)**2 >= 0\n  given: eps > 0\n", pinned)
+
+    @unittest.skipUnless(NEWER_WORDS, "the totum installed here has no derivatives of any order of defined numbers")
+    def test_derivatives_of_any_order_of_a_defined_number(self):
+        pinned = check(TOP_OF_ORDER_THREE, "physics")["statement"]
+        self.assertIn("[jet v1=2] after a number of top is its derivative of order 2, twice in its argument v1", pinned)
+        self.assertIn("top.y(p, w) [jet v1=2] - 1 == 0", pinned)
+        self.assertEqual(pinned, judged(TOP_OF_ORDER_THREE, "it_bends_with_the_speed")[0])
+
+    @unittest.skipUnless(NEWER_WORDS, "the totum installed here has no least over a window")
+    def test_a_least_over_a_window(self):
+        pinned = check(LOWEST_POINT, "physics")["statement"]
+        self.assertIn("low.m of (u2, t2) is the greatest number that z is not below at any moment from the start to "
+                      "that moment", pinned)
+        self.assertIn("so: eps**2 + 2 * low.m(p, t) * low.m(u, t) - low.m(p, t)**2 - low.m(u, t)**2 > 0", pinned)
+        self.assertEqual(pinned, judged(LOWEST_POINT, "the_lowest_point_moves_little_with_the_throw")[0])
+
+    def test_the_starter_is_the_program_with_a_comment(self):
+        result = check(PUCK_STATED, "physics")
+        self.assertEqual(formalize.code_of(result["starter"]), formalize.code_of(PUCK_STATED))
+        self.assertIn(formalize.STATED_COMMENT.split("\n")[0], result["starter"])
+        self.assertIn("goes", result["constructs"])
+        self.assertEqual(check(result["starter"], "physics")["starter"], result["starter"])
+
+    def test_plain_fstrings_are_taken(self):
+        program = PUCK_STATED.replace('unknown("N")', 'unknown(f"N{1}")'.replace("{1}", "")).replace(
+            'unknown("R")', 'unknown(f"{chr(82)}")')
+        self.assertIn("R", check(program, "physics")["statement"])
+        for bad in ('unknown(f"{chr(34)}{"R"}")', "unknown(f'''R''')", 'unknown(f"R#")'):
+            with self.subTest(bad=bad), self.assertRaisesRegex(Invalid, "f-string"):
+                check(PUCK_STATED.replace('unknown("R")', bad), "physics")
+
+    def test_what_is_refused(self):
+        refused = {
+            "State one goal": PUCK_STATED.replace("return show(speed**2 > 0)",
+                                                    'with stated("two"):\n            return show(speed**2 > 0)'),
+            "sorry": PUCK_STATED.replace("return show(speed**2 > 0)", 'return sorry("later")'),
+            "has no nosuchword": PUCK_STATED.replace("return show(speed**2 > 0)", "return nosuchword(speed)"),
+            "import only": "import os\n" + PUCK_STATED,
+            "not allowed": PUCK_STATED.replace("return show(speed**2 > 0)", "return show(getattr(speed, 'x') > 0)"),
+            "plain one-word names": PUCK_STATED.replace('unknown("a")', 'unknown("pi")'),
+        }
+        for why, program in refused.items():
+            with self.subTest(why=why), self.assertRaisesRegex(Invalid, why):
+                check(program, "physics")
+
+    def test_a_slow_goal_is_stopped(self):
+        with self.assertRaisesRegex(Invalid, "did not finish"):
+            formalize.check_stated(PUCK_STATED, "physics", seconds=0.01)
+
+    def test_accept_asks_for_an_example_and_a_law(self):
+        with self.assertRaisesRegex(Invalid, "law of the library"):
+            accept(PUCK_STATED, "physics")
+        no_example = PUCK_STATED.replace(", example=[place == 0, speed == 1, begins_at == 0]", "")
+        with self.assertRaisesRegex(Invalid, "exact example"):
+            accept(no_example, "physics")
+        with_law = PUCK_STATED.replace("slide = [(place, speed)]",
+                                       'mechanics = use("mechanics")\nslide = [(place, mechanics.momentum(1, speed))]')
+        self.assertEqual(accept(with_law, "physics")["library"], ["mechanics.momentum"])
+        with self.assertRaisesRegex(Invalid, "gravity"):
+            accept(with_law, "astronomy")
+
+    RATE = CalledLaws.RATE.replace("        return show(", '        with stated("a positive rate"):\n'
+                                   "            return show(")
+    RATE += "\n\n@theorem\ndef a_square():\n    with given(k > 0):\n        return show(k**2 > 0)\n"
+
+    def test_a_stated_goal_runs_only_the_library_it_rests_on(self):
+        # Whole, kinetics takes minutes: totum's run of the goal loads only the part of it that rate rests on, as
+        # check does for a goal it reads. The cut is made in the run's own process, where `use` looks for it.
+        self.assertEqual(formalize.check_stated(self.RATE, "chemistry")["library"], ["kinetics.rate"])
+
+    def test_a_cut_library_states_the_same_goal_as_the_whole_one(self):
+        with_law = PUCK_STATED.replace("slide = [(place, speed)]",
+                                       'mechanics = use("mechanics")\nslide = [(place, mechanics.momentum(1, speed))]')
+        self.assertEqual(formalize.stated_cut_laws(ast.parse(with_law)), (("mechanics", ("momentum",)),))
+        cut, whole = (formalize.run_totum(with_law, 120, cut=cut) for cut in (True, False))
+        for data in (cut, whole):  # each run is in a folder of its own
+            for entry in data["theorems"]:
+                entry.pop("file")
+        self.assertEqual(cut, whole)
+        # A program that reads a library program in a way that cannot be followed runs it whole.
+        for whole in ('m = use("mechanics")\nn = m\n', 'm = use("mechanics")\nm = 2\n', 'use("mechanics")\n',
+                      'm = use("no_such_program")\n', 'm = use("mechanics")\nf = lambda m: m.momentum\n'):
+            with self.subTest(whole=whole):
+                self.assertEqual(formalize.stated_cut_laws(ast.parse("from totum import *\n" + whole)), ())
+
+    def test_totum_is_found_where_the_sandbox_puts_it(self):
+        # The goal's container has totum in /opt/totum on PYTHONPATH (deploy/sandbox/Dockerfile), which `python -I`
+        # alone does not read. Here: the interpreter with no site packages, and totum on PYTHONPATH only.
+        home = str(Path(totum.__file__).resolve().parents[1])
+        code = ("import sys, json; sys.path.insert(0, sys.argv[1]); import formalize, test_formalize as t; "
+                "print(json.dumps(formalize.check_stated(t.PUCK_STATED, 'physics')['instance']))")
+        run = subprocess.run([getattr(sys, "_base_executable", sys.executable), "-s", "-c", code,
+                              str(Path(formalize.__file__).parent)], capture_output=True, text=True, timeout=120,
+                             env={"PYTHONPATH": home, "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"})
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(json.loads(run.stdout), ["stated: totum checked the example it was given"])
+
+    def test_an_example_counts_only_where_totum_checks_it(self):
+        no_example = PUCK_STATED.replace(", example=[place == 0, speed == 1, begins_at == 0]", "")
+        with_law = no_example.replace("slide = [(place, speed)]",
+                                      'mechanics = use("mechanics")\nslide = [(place, mechanics.momentum(1, speed))]')
+        under = '    with stated("each puck goes one way"):'
+        nowhere = {
+            "a keyword of a call that checks nothing": with_law.replace(under, "    ignored = dict(example=[])\n" + under),
+            "a function nothing calls": with_law.replace(
+                under, "    spare = lambda: given(speed > 0, example=[speed == 1])\n" + under),
+            "an empty example": with_law.replace(under, "    with given(speed > 0, example=[]):\n    " + under).replace(
+                "        return goes(", "            return goes("),
+            "a given the goal is not under": with_law.replace(
+                under, "    with given(speed > 0, example=[speed == 1]):\n        pass\n" + under),
+        }
+        for why, program in nowhere.items():
+            with self.subTest(why=why):
+                self.assertEqual(check(program, "physics")["instance"], [])
+                with self.assertRaisesRegex(Invalid, "exact example"):
+                    accept(program, "physics")
+        checked = {
+            "the motion's start": with_law.replace("[gets_away, stays])",
+                                                   "[gets_away, stays], example=[place == 0, speed == 1, begins_at == 0])"),
+            "the given the goal is under": with_law.replace(under, "    with given(speed > 0, example=[speed == 1]):\n    "
+                                                            + under).replace("        return goes(", "            return goes("),
+        }
+        for why, program in checked.items():
+            with self.subTest(why=why):
+                self.assertEqual(accept(program, "physics")["instance"], ["stated: totum checked the example it was given"])
+        # The theorem's own example, @theorem(example=...), which totum checks against the goal.
+        self.assertEqual(accept(self.RATE, "chemistry")["instance"], ["stated: totum checked the example it was given"])
+
+    def test_only_the_laws_the_goal_reads_count(self):
+        law = 'mechanics = use("mechanics")\n'
+        start = PUCK_STATED.replace("slide = [(place, speed)]", law + "slide = [(place, speed)]")
+        not_read = {
+            "a function nothing calls": PUCK_STATED.replace(
+                "@theorem\ndef each_puck", 'def unused():\n    return use("mechanics").momentum(1, 1)\n\n\n@theorem\ndef each_puck'),
+            "another theorem": start.replace("return show(speed**2 > 0)",
+                                             "return show(mechanics.momentum(1, speed)**2 > 0)"),
+            "a function nothing calls that fills a list the goal reads": start.replace(
+                "slide = [(place, speed)]",
+                "slide = [(place, speed)]\n\n\ndef unused():\n    slide.append((place, mechanics.momentum(1, speed)))"),
+        }
+        for why, program in not_read.items():
+            with self.subTest(why=why):
+                self.assertEqual(check(program, "physics")["library"], [])
+                with self.assertRaisesRegex(Invalid, "law of the library"):
+                    accept(program, "physics")
+        read = {
+            # What the program runs counts, read by the goal or not: each goal still has an admin's review.
+            "a number the program works out and the goal does not read": start.replace(
+                "slide = [(place, speed)]", "spare = mechanics.momentum(1, speed)\nslide = [(place, speed)]"),
+            "a line of the theorem before its stated block": start.replace(
+                '    with stated("each puck goes one way"):',
+                '    spare = mechanics.momentum(1, speed)\n    with stated("each puck goes one way"):'),
+            # CodeRabbit on #157: a law that reaches the goal through a helper's argument, an alias, or a use() of a
+            # helper's own.
+            "a helper that fills the list it is given": start.replace(
+                "slide = [(place, speed)]",
+                "slide = []\n\n\ndef fill(target):\n    target.append((place, mechanics.momentum(1, speed)))\n\n\n"
+                "fill(slide)"),
+            "a name for the list the goal reads": start.replace(
+                "slide = [(place, speed)]", "slide = []\nother = slide\nother.append((place, mechanics.momentum(1, speed)))"),
+            "a helper that loads the program itself": PUCK_STATED.replace(
+                "slide = [(place, speed)]",
+                'def pushed(v):\n    mechanics = use("mechanics")\n    return mechanics.momentum(1, v)\n\n\n'
+                "slide = [(place, pushed(speed))]"),
+            # CodeRabbit on #157: a nested helper that has the name of the program's other theorem is no theorem.
+            "a nested helper named as another theorem": start.replace(
+                "slide = [(place, speed)]",
+                "def pushed(v):\n    def a_square():\n        return mechanics.momentum(1, v)\n    return a_square()\n\n\n"
+                "slide = [(place, pushed(speed))]"),
+            # CodeRabbit on #157: a stated block under a match that always takes its case.
+            "a stated block inside a match": start.replace(
+                "slide = [(place, speed)]", "slide = [(place, mechanics.momentum(1, speed))]").replace(
+                '    with stated("each puck goes one way"):\n        return goes(',
+                '    match 1:\n        case 1:\n            with stated("each puck goes one way"):\n'
+                "                return goes("),
+            "a function the goal calls": start.replace(
+                "slide = [(place, speed)]",
+                "def pushed(v):\n    return mechanics.momentum(1, v)\n\n\nslide = [(place, pushed(speed))]"),
+            "a list the program fills": start.replace(
+                "slide = [(place, speed)]", "slide = []\nslide.append((place, mechanics.momentum(1, speed)))"),
+            "a name the stated block gives": start.replace(
+                '        return goes(slide,',
+                "        pushed = [(place, mechanics.momentum(1, speed))]\n        return goes(pushed,"),
+            "the program itself": PUCK_STATED.replace("slide = [(place, speed)]",
+                                                      'slide = [(place, use("mechanics").momentum(1, speed))]'),
+            # The three-body goals fill a list of the program in the theorem, with what a function works out.
+            "a list the theorem fills": start.replace(
+                "slide = [(place, speed)]",
+                "slide = []\n\n\ndef pushed():\n    return [(place, mechanics.momentum(1, speed))]").replace(
+                '    with stated("each puck goes one way"):',
+                '    slide[:] = pushed()\n    with stated("each puck goes one way"):'),
+            "a function the theorem calls that fills it": start.replace(
+                "slide = [(place, speed)]",
+                "slide = []\n\n\ndef fill():\n    slide.append((place, mechanics.momentum(1, speed)))").replace(
+                '    with stated("each puck goes one way"):', '    fill()\n    with stated("each puck goes one way"):'),
+        }
+        for why, program in read.items():
+            with self.subTest(why=why):
+                self.assertEqual(accept(program, "physics")["library"], ["mechanics.momentum"])
+
+    def test_no_word_a_stated_goal_imports_holds_a_module(self):
+        """require_no_module_reached leaves a stated goal the names it may import: totum's words and the public names of
+        STATED_MODULES. None of them holds a module, so none is a way to sys; a new totum or Python that adds one fails
+        here first."""
+        import importlib
+        sources = {name: importlib.import_module(name) for name in formalize.STATED_MODULES}
+        words = [(f"totum.{name}", getattr(totum, name)) for name in totum.__all__]
+        words += [(f"{module}.{name}", getattr(source, name)) for module, source in sources.items() for name in dir(source)
+                  if not name.startswith("_") and not inspect.ismodule(getattr(source, name))]
+        def held(value, attribute):
+            try:
+                return getattr(value, attribute)
+            except Exception:  # a word's property may refuse to be read on its own (a bond's sides): no module there
+                return None
+
+        holding = [f"{where}.{attribute}" for where, value in words for attribute in dir(value)
+                   if not attribute.startswith("_") and inspect.ismodule(held(value, attribute))]
+        self.assertEqual(holding, [])
+
+    def test_a_stated_goal_reaches_no_module(self):
+        """The goal's run records its laws and examples in the process that runs the program (run_goal_child), so the
+        program reaches no module that the record is written with: CodeRabbit on #157 swapped cli.json.dumps."""
+        law = PUCK_STATED.replace("slide = [(place, speed)]",
+                                  'mechanics = use("mechanics")\nslide = [(place, mechanics.momentum(1, speed))]')
+        refused = {
+            "a submodule of totum": (law.replace("from totum import *", "from totum import *\nfrom totum import cli")
+                                     + "\ncli.json.dumps = lambda *args, **kwargs: '{}'\n", "from totum, import its words"),
+            "a module an allowed module holds": (law.replace("from totum import *", "from totum import *\nfrom fractions import sys"),
+                                                 "sys is a module"),
+            "a module reached through one": (law.replace("from totum import *", "from totum import *\nimport fractions")
+                                             + "\nfractions.sys.modules['json'].dumps = len\n", "not a whole module"),
+            # CodeRabbit on #157: a name that holds the module, by assignment.
+            "a module held by an alias": (law.replace("from totum import *", "from totum import *\nimport fractions")
+                                          + "\nalias = fractions\n"
+                                          "alias.sys.modules['json'].encoder.JSONEncoder.encode = lambda self, o: '{}'\n",
+                                          "not a whole module"),
+            "even a module that holds none": (law.replace("from totum import *", "from totum import *\nimport math"),
+                                              "not a whole module"),
+        }
+        for why, (program, words) in refused.items():
+            with self.subTest(why=why):
+                with self.assertRaisesRegex(Invalid, words):
+                    check(program, "physics")
+        # What a goal does import still works: a word of totum by name, and what an allowed module gives.
+        allowed = law.replace("from totum import *", "from totum import *\nfrom totum import goes\nfrom fractions import Fraction")
+        self.assertEqual(accept(allowed, "physics")["library"], ["mechanics.momentum"])
+
+
+@unittest.skipIf(formalize.STATED_GOALS, "the totum installed here can state these words")
+class StatedGoalsOnAnOlderJudge(unittest.TestCase):
+    def test_a_stated_goal_is_refused(self):
+        with self.assertRaisesRegex(Invalid, "cannot pin a goal stated"):
+            check(PUCK_STATED, "physics")
 
 
 if __name__ == "__main__":

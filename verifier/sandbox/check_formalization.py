@@ -34,9 +34,9 @@ def main() -> int:
              "--mount", mount_spec("bind", ROOT / "verifier", "/opt/pol/verifier", readonly=True),
              "--mount", mount_spec("bind", ROOT / "cli/pol.py", "/opt/pol/cli/pol.py", readonly=True),
              "--mount", mount_spec("bind", source, "/opt/job.json", readonly=True),
-             DEFAULT_IMAGE, "timeout", "--kill-after=1s", "15s", "python",
+             DEFAULT_IMAGE, "timeout", "--kill-after=1s", "30s", "python",
              "/opt/pol/verifier/formalize.py", "/opt/job.json", "-"],
-            timeout=35,
+            timeout=50,
         )
         if outcome.code in (None, 124, 137):
             return 124

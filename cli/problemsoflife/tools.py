@@ -222,7 +222,7 @@ def t_check_claim(program: str, name: str = "claim", goal: str | None = None, cl
 @tool("life_templates", "Life questions, worked as claims",
       "Questions from everyday life (alcohol, nicotine, how long a drug lasts, radiation dose, vaccines in the cold "
       "chain, how deep oxygen reaches…), each shown as the chemistry or physics claim under it, the totum programs it "
-      "needs, and what a pass would not show. Some come with a worked_program that totum 0.11.0 passed: adapt it to "
+      "needs, and what a pass would not show. Some come with a worked_program that totum 0.13.0 passed: adapt it to "
       "the person's numbers and run check_claim. Use one as the start of a health or life answer.",
       {"query": S})
 def t_life_templates(query: str = "") -> dict:
@@ -575,8 +575,8 @@ def t_draft_formalization(problem_id: str, program: str, scope: str, topic: str)
         return {"error": "Give the approved proposed problem's ID."}
     if topic not in FORMALIZATION_TOPICS:
         return {"error": "Choose physics, chemistry, astronomy or quantum."}
-    if not program.strip() or len(program.encode("utf-8")) > 16_384 or "\0" in program:
-        return {"error": "Give a nonempty UTF-8 Totum goal up to 16 KiB."}
+    if not program.strip() or len(program.encode("utf-8")) > 32_768 or "\0" in program:
+        return {"error": "Give a nonempty UTF-8 Totum goal up to 32 KiB."}
     scope = scope.strip()
     if not 20 <= len(scope) <= 2000:
         return {"error": "Describe the model and its scope in 20 to 2000 characters."}
@@ -594,7 +594,8 @@ def t_draft_formalization(problem_id: str, program: str, scope: str, topic: str)
             run = subprocess.run(
                 [python, "-I", "-c", FORMALIZE, str(checker), str(Path(pol.__file__).resolve().parent),
                  str(job), catalog.totum_version()],
-                cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=20,
+                # Past the site's own wall clock for a check (verifier/formalize.py CHECK_SECONDS, 30 s).
+                cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=40,
             )
             if run.returncode == 0:
                 result = json.loads(run.stdout)
