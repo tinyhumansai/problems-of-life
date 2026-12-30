@@ -136,6 +136,8 @@ jobs:
       - name: Reduction plans
         run: |
           cd verifier && ~/.venvs/pol-totum/bin/python -u test_plan_check.py -v
+      - name: Formalization harness
+        run: ~/.venvs/pol-totum/bin/python -m unittest -v harness.tests.test_harness
       - name: pol CLI
         # With the pinned totum, so the real check in the tests runs instead of being skipped.
         run: POL_TEST_PYTHON="$HOME/.venvs/pol-totum/bin/python" python3 cli/test_pol.py

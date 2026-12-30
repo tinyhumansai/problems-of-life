@@ -22,7 +22,8 @@ pattern() {
     # The site's tests and build read web/ and the copy, data and skills it checks.
     site) echo '^web/|^data/|^docs/|^skills/' ;;
     # The judges and `pol`, with the answer protocol their tests follow.
-    judge) echo '^verifier/|^cli/|^data/|^docs/answer-protocol\.md$' ;;
+    # The harness has its tests in this job, and it reads the two formalization guides.
+    judge) echo '^verifier/|^cli/|^data/|^harness/|^docs/(answer-protocol|formalizations|comment-a-formalization)\.md$' ;;
     # The toolkit package bundles skills, docs, data and some verifier files, and the plugin manifests.
     toolkit) echo '^cli/|^skills/|^docs/|^data/|^verifier/|^server\.json$|^\.[a-z]+-plugin/|^\.agents/' ;;
     # The sandbox runner and what it runs.

@@ -40,6 +40,7 @@ tools to check claims with totum, search, keep a private notebook and send answe
 | `data/clean/` | Problems being stated, life templates, grand bounties, attribution: the API copies them into its database at start. The site build does not read it | Changing site content |
 | `verifier/` | The trusted judges (`batch_judge.py` judges what pol sends; `judge.py` holds the checks it and the formalization checker share), the sandbox runner (`sandbox/`), the totum pin (`totum.txt`, the git commit of PyPI release `totum-version.txt`). `fixtures/problems/` is the judges' test copy of one problem, not a listed problem | Changing how answers are checked |
 | `.github/workflows/` | `test` is CI for this repository, `review-gate` fails while any reviewer requests changes (required on main), `deploy-site` ships the site and `release-pypi` the package. Answers and formalizations are checked by the internal worker, not here | Same |
+| `harness/` | Turns papers into new formalized problems with a DeepSeek model; a person approves each before it is sent. Read its README | Making problems in bulk |
 | `docs/answer-protocol.md` | The contract between `pol`, the API, the runner and the judge | Changing any of them |
 | `docs/brand/` | Voice, colours, approved claims, logo | Writing copy or picking a colour |
 | `docs/projects/<date>-<name>/` | `sources/` and `notes.md` you keep up to date; add `drafts/` and `final/` when there is something in them | Working on that project |
