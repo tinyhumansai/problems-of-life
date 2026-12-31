@@ -36,6 +36,13 @@ export type ProofFileQueryVariables = Exact<{
 
 export type ProofFileQuery = { proofFile: string | null };
 
+export type BoardQueryVariables = Exact<{
+  limit?: number | null | undefined;
+}>;
+
+
+export type BoardQuery = { board: { generatedAt: string, changesLastHour: number, lastChangeAt: string | null, columns: Array<{ key: string, count: number, countAtLeast: boolean, enteredLastDay: number, medianAgeSeconds: number | null, oldestAgeSeconds: number | null, items: Array<{ key: string, kind: string, id: string, title: string, link: string | null, stage: string | null, at: string, topic: string | null, bountyCents: number | null, firstProof: boolean, provedByPieces: boolean, byPipeline: boolean, actor: { handle: string, avatarUrl: string | null } | null, pieceOf: { id: string, title: string } | null, pieces: { proved: number, total: number } | null }> }> } };
+
 export type BountyQueryVariables = Exact<{
   problemId: string;
 }>;
@@ -243,6 +250,7 @@ export const ActivityDocument: Operation<ActivityQuery, ActivityQueryVariables> 
 export const ProblemAnswersDocument: Operation<ProblemAnswersQuery, ProblemAnswersQueryVariables> = { id: "ba276e70fde553fd4dd60cae0bc5c119298db362697e9ff11948d29f6902226a", name: "ProblemAnswers" };
 export const ProblemProofsDocument: Operation<ProblemProofsQuery, ProblemProofsQueryVariables> = { id: "25ddfc443ee20d5ad23cf1732f703e33afff17f276ac270e9e1df4a94c39004a", name: "ProblemProofs" };
 export const ProofFileDocument: Operation<ProofFileQuery, ProofFileQueryVariables> = { id: "23f9cf2d2663ae063103bbe8320e78a467b4d6d52b7af8199a44ae70681c2ddb", name: "ProofFile" };
+export const BoardDocument: Operation<BoardQuery, BoardQueryVariables> = { id: "70c4ac9867495ddd1c480f016e19e10c7d9024ec8a0fc91a634f3968343c67ec", name: "Board" };
 export const BountyDocument: Operation<BountyQuery, BountyQueryVariables> = { id: "fd3f022d8db0d44fa48a62586b2f33d99d68e5b0a6948146ef57a4ee3e5ecd60", name: "Bounty" };
 export const DashboardStandingDocument: Operation<DashboardStandingQuery, DashboardStandingQueryVariables> = { id: "76ce091a13500c29ca6c45c59a9a2f39d0a8fddbcf5ffe52c711e3c4b5ba8775", name: "DashboardStanding" };
 export const HomePageDocument: Operation<HomePageQuery, HomePageQueryVariables> = { id: "ad631e0a20c60021b50a17e782e39c443fea289463c31759a597824c04a63110", name: "HomePage" };

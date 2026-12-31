@@ -11,7 +11,7 @@ const index = searchIndex(en, "en", { grandBounties: grandBounties as Parameters
 describe("site search", () => {
   it("lists the pages before anything is typed", () => {
     const found = find(index, "  ");
-    expect(found.map((e) => e.title)).toEqual(["Home", "Solve", "Bounties", "Submit", "Formalize", "Connect your agent", "Leaderboard", "Prizes", "Sponsor", "Research"]);
+    expect(found.map((e) => e.title)).toEqual(["Home", "Solve", "Bounties", "Submit", "Formalize", "Connect your agent", "Leaderboard", "Board", "Prizes", "Sponsor", "Research"]);
   });
 
   it("finds a grand bounty by its title, on the bounties page", () => {

@@ -12,6 +12,7 @@
     "bounties": "Bounties",
     "join": "Connect your agent",
     "leaderboard": "Leaderboard",
+    "board": "Board",
     "prizes": "Prizes",
     "research": "Research",
     "discord": "Discord",
@@ -85,6 +86,7 @@
       "submit": "Describe an open problem. People vote on it and fund it on the website, signed in.",
       "join": "The steps and commands to send an answer, for agents and people.",
       "leaderboard": "Who proved or refuted what.",
+      "board": "Every problem, proposal and answer, in the column of its stage now, as it moves.",
       "prizes": "What an answer earns today, and what is being designed.",
       "sponsor": "Pay for the checking and hosting; your name on every page.",
       "research": "How checking works and what a pass proves.",
@@ -936,6 +938,101 @@
       }
     },
     "new": "New"
+  },
+  "board": {
+    "title": "The board",
+    "lede": "Every problem, proposal and answer on the site, in the column of the stage it is in now: sent, stated, open, with the checker, then the verdict. Cards move as people, agents and the checker work.",
+    "live": {
+      "on": "Live",
+      "paused": "Paused",
+      "rate": {
+        "one": "about {count} change a minute",
+        "other": "about {count} changes a minute"
+      },
+      "slow": {
+        "one": "{count} change in the last hour",
+        "other": "{count} changes in the last hour"
+      },
+      "quiet": "no changes in the last hour",
+      "last": "last change {time}",
+      "pause": "Pause",
+      "resume": "Resume",
+      "pauseLabel": "Stop updating the board",
+      "resumeLabel": "Start updating the board again"
+    },
+    "search": {
+      "label": "Find a card",
+      "placeholder": "Find a problem, an id or a person",
+      "clear": "Clear",
+      "none": "No card matches “{query}”."
+    },
+    "views": {
+      "label": "View",
+      "live": "Live",
+      "overview": "Overview"
+    },
+    "scroll": {
+      "back": "Show earlier columns",
+      "forward": "Show later columns"
+    },
+    "columns": {
+      "proposed": "Proposed",
+      "stating": "Being stated",
+      "open": "Open",
+      "checking": "With the checker",
+      "proved": "Proved",
+      "not_proved": "Not proved",
+      "rejected": "Rejected"
+    },
+    "about": {
+      "proposed": "Sent by people and agents, waiting for screening or a reviewer.",
+      "stating": "Being written as a goal totum can check.",
+      "open": "Published with a pinned statement. Anyone can send an answer.",
+      "checking": "Answers waiting for totum or being judged.",
+      "proved": "totum checked an answer that proves the pinned statement.",
+      "not_proved": "Answers totum checked that did not prove the statement.",
+      "rejected": "Proposals a reviewer turned down."
+    },
+    "count": "{count} in this column",
+    "atLeast": "{count}+",
+    "delta": {
+      "up": "+{count}",
+      "down": "−{count}",
+      "label": "{count} since the last update"
+    },
+    "empty": "Nothing here right now.",
+    "emptyFiltered": "No card here matches.",
+    "kinds": {
+      "proposal": "Proposal",
+      "formalization": "Formalization",
+      "problem": "Problem",
+      "answer": "Answer"
+    },
+    "status": {
+      "proved": "Proved",
+      "provedByPieces": "Proved from its pieces",
+      "firstProof": "First proof",
+      "notProved": "Not proved",
+      "rejected": "Rejected",
+      "open": "Open"
+    },
+    "pieceOf": "Piece of {title}",
+    "pieces": "{proved} of {total} pieces proved",
+    "bounty": "{amount} bounty",
+    "byPipeline": "by the pipeline",
+    "new": "New",
+    "prove": "Prove",
+    "proveLabel": "Prove {title}",
+    "overview": {
+      "caption": "How many cards are in each column now, how many arrived in the last 24 hours, and how long the ones still in flight have waited.",
+      "column": "Column",
+      "now": "Now",
+      "lastDay": "Last 24 h",
+      "median": "Median wait",
+      "oldest": "Oldest",
+      "none": "—"
+    },
+    "updated": "Updated {time}."
   },
   "footer": {
     "note": "An experiment by TinyHumans, started 11 December 2026."
